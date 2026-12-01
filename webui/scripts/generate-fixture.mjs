@@ -159,6 +159,61 @@ if (process.argv.includes('--without-eye-close')) {
   if (index >= 0) children.splice(index, 1);
 }
 
+if (process.argv.includes('--preset-eyes')) {
+  const faces = [
+    ['eyes_shy', 4, 2], ['eyes_angry', 5, -3], ['eyes_sad', 5, 3],
+    ['eyes_surprised', 10, 0], ['eyes_flustered', 7, 1], ['eyes_half', 3, 0],
+  ];
+  const index = children.findIndex(layer => layer.name === 'eye_close');
+  children.splice(index + 1, 0, ...faces.map(([name, height, tilt]) => makeLayer(name, data => {
+    for (const cx of [101, 155]) {
+      ellipse(data, cx, 78, 14, height, eyeWhite);
+      ellipse(data, cx, 78, 5, height, eye);
+      for (let dx = -14; dx <= 14; dx++) {
+        const y = 78 - height + Math.round((cx < 128 ? dx : -dx) * tilt / 14);
+        rectangle(data, cx + dx, y, cx + dx, y + 1, line);
+      }
+    }
+  })));
+}
+
+if (process.argv.includes('--conversation-mouths')) {
+  const mouthIndex = children.findIndex(layer => layer.name === 'mouth_open');
+  children.splice(mouthIndex + 1, 0,
+    makeLayer('mouth_round', data => ellipse(data, 128, 119, 5, 9, line)),
+    makeLayer('mouth_laugh', data => ellipse(data, 128, 119, 16, 6, line)),
+  );
+}
+
+if (process.argv.includes('--dangling-parts')) {
+  children.push(
+    makeLayer('headwear', data => {
+      for (const x of [49, 205]) {
+        ellipse(data, x, 52, 7, 8, [196, 59, 53, 255]);
+        rectangle(data, x - 1, 56, x + 1, 76, [223, 177, 57, 255]);
+        ellipse(data, x, 87, 6, 14, [196, 59, 53, 255]);
+      }
+    }),
+    makeLayer('earwear', data => rectangle(data, 57, 101, 61, 138, [236, 184, 29, 255])),
+    makeLayer('necktie', data => rectangle(data, 122, 173, 132, 233, [184, 61, 84, 255])),
+    makeLayer('sleeve', data => ellipse(data, 54, 218, 12, 29, [60, 91, 149, 255])),
+    makeLayer('skirt', data => {
+      // A waistband, widening pleats and a free hem below the jacket.
+      for (let y = 194; y <= 244; y++) {
+        const progress = (y - 194) / 50;
+        const halfWidth = Math.round(30 + 24 * progress);
+        rectangle(data, 128 - halfWidth, y, 128 + halfWidth, y, [86, 67, 142, 255]);
+        for (const position of [-.66, -.22, .22, .66]) {
+          const x = 128 + Math.round(halfWidth * position);
+          rectangle(data, x, y, x + 2, y, [135, 108, 179, 255]);
+        }
+      }
+      rectangle(data, 98, 194, 158, 198, [49, 47, 79, 255]);
+      rectangle(data, 75, 241, 181, 242, [202, 180, 205, 255]);
+    }),
+  );
+}
+
 const composite = imageData();
 for (const child of children) {
   for (let offset = 0; offset < child.imageData.data.length; offset += 4) {

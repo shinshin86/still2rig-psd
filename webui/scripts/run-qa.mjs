@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { readPsd } from 'ag-psd';
 import { chromium } from 'playwright';
 import { mapFace } from '../src/tracking/pose.mjs';
+import { runDetailMotionQa } from './detail-motion-qa.mjs';
 import { runVoiceQa } from './voice-qa.mjs';
 import { runLiveQa } from './live-qa.mjs';
 import { runExpressionQa } from './expression-qa.mjs';
@@ -58,7 +59,7 @@ await fs.writeFile(path.join(fixtureJobRoot, 'job.json'), `${JSON.stringify({
 const expressionJobId = 'qa-expression-preview';
 const expressionJobRoot = path.join(jobsRoot, expressionJobId);
 const expressionFile = path.join(expressionJobRoot, 'output', `${expressionJobId}.psd`);
-await runNode(path.join(webuiRoot, 'scripts', 'generate-fixture.mjs'), [expressionFile, '--expressions', '--exposed-eyes']);
+await runNode(path.join(webuiRoot, 'scripts', 'generate-fixture.mjs'), [expressionFile, '--expressions', '--exposed-eyes', '--preset-eyes', '--conversation-mouths']);
 const expressionBaseline = path.join(outputRoot, 'expression-baseline.psd');
 await runNode(path.join(webuiRoot, 'scripts', 'generate-fixture.mjs'), [expressionBaseline, '--exposed-eyes']);
 const expressionWithoutClose = path.join(outputRoot, 'expression-without-close.psd');
@@ -127,7 +128,7 @@ async function clickCanvasModelPoint(page, modelX, modelY) {
 }
 
 let browser;
-try {
+async function checkPreview() {
   await waitForServer();
   const libraryResponse = await fetch(`${baseUrl}/api/generated-psds`);
   const libraryPayload = await libraryResponse.json();
@@ -159,6 +160,15 @@ try {
     headless: true,
     args: ['--use-angle=metal', '--enable-webgl', '--ignore-gpu-blocklist', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
   });
+  const detailFixture = path.join(qaRoot, 'detail-parts.psd');
+  await runNode(path.join(webuiRoot, 'scripts', 'generate-fixture.mjs'), [detailFixture, '--dangling-parts', '--conversation-mouths']);
+  const detail = await runDetailMotionQa({ browser, baseUrl, fixture: detailFixture, otherFixture: fixtureFile });
+  if (process.argv.includes('--detail-motion')) {
+    await fs.writeFile(path.join(qaRoot, 'detail-motion.json'), JSON.stringify(detail, null, 2));
+    console.log(JSON.stringify(detail, null, 2));
+    if (!Object.values(detail).every(Boolean)) process.exitCode = 1;
+    return;
+  }
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const consoleErrors = [];
   page.on('console', (message) => {
@@ -227,13 +237,8 @@ try {
     expressionRequestBodyHidden: document.querySelector('#expression-request-body')?.hidden,
     emptyStateOpacity: getComputedStyle(document.querySelector('.empty-state')).opacity,
   }));
-  const selectedGeneratedProductionReady = await page.evaluate(async (id) => {
-    const response = await fetch('/api/generated-psds', { cache: 'no-store' });
-    const body = await response.json();
-    return body.items.find((item) => item.id === id)?.productionReady ?? null;
-  }, generatedId);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.evaluate(() => { document.querySelector('#expression-request-control').open = true; });
+  await page.click('#expression-request-control > summary');
   const copyExpressionRequest = async (recipient) => {
     await page.click(`[data-recipient="${recipient}"]`);
     await page.click('#expression-request-copy');
@@ -248,14 +253,20 @@ try {
   const claudeExpressionRequest = await copyExpressionRequest('claude');
   const codexExpressionRequest = await copyExpressionRequest('codex');
   const expressionRequestMessage = codexExpressionRequest.message;
-  const choice = value => page.locator(`[data-expression-choice="${value}"]`);
-  await choice('eye_close,mouth_open').uncheck();
+  await page.click('#expression-choices-control > summary');
+  const choice = group => page.locator(`[data-expression-choice="${group}"]`);
+  const defaultGroups = await page.locator('[data-expression-choice]:checked').evaluateAll(
+    inputs => inputs.map(input => input.dataset.expressionChoice),
+  );
+  for (const group of defaultGroups) await choice(group).uncheck();
   const emptyExpressionSelectionDisabled = await page.locator('#expression-request-copy').isDisabled();
-  await choice('eye_smile').check(); await choice('blush').check();
+  await choice('joy').check();
   const additionalCodexRequest = await copyExpressionRequest('codex');
   const additionalClaudeRequest = await copyExpressionRequest('claude');
   await page.locator('#expression-request-control').screenshot({ path: path.join(qaRoot, 'additional-expression-choices-desktop.png') });
-  await choice('eye_smile').uncheck(); await choice('blush').uncheck(); await choice('eye_close,mouth_open').check();
+  await choice('joy').uncheck();
+  for (const group of defaultGroups) await choice(group).check();
+  await page.click('#expression-choices-control > summary');
   await page.click('[data-recipient="codex"]');
   await page.waitForFunction(() =>
     document.body.dataset.avatarReady === 'true' &&
@@ -745,7 +756,9 @@ try {
   await page.locator('#advanced-parameters').evaluate((details) => { details.open = true; });
   await page.locator('[data-parameter-group="face"]').evaluate((details) => { details.open = true; });
   const advancedInitial = await page.evaluate(() => ({
-    itemCount: document.querySelectorAll('.advanced-item').length,
+    keys: [...document.querySelectorAll('.advanced-item input[type="range"]')].map(input => input.id.slice('parameter-'.length)).sort(),
+    profileKeys: Object.keys(window.rigQa.getProfileParameters()).filter(key =>
+      !['conversationMotion', 'detailMotion', 'expressionMouthOpen', 'eyeOpenL', 'eyeOpenR', 'mouthOpen'].includes(key)).sort(),
     groupCount: document.querySelectorAll('.parameter-group').length,
     angleZ: window.rigQa.getProfileParameters().angleZ,
     physAmp: window.rigQa.getProfileParameters().physAmp,
@@ -1190,6 +1203,8 @@ try {
   let cancelledStart;
   let fakeCamera = { skipped: !modelStatus.ready, reason: modelStatus.ready ? null : 'Place the verified model locally with the face-model CLI before running camera inference QA.' };
   if (modelStatus.ready) {
+    const disabledBeforeCamera = await cameraPage.locator('#advanced-parameters input[type="range"]:disabled')
+      .evaluateAll(inputs => inputs.map(input => input.id.slice('parameter-'.length)));
     await cameraPage.evaluate(() => { window.__originalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); });
     for (const [error, expected] of [['NotAllowedError', 'denied'], ['NotFoundError', 'unavailable']]) {
       await cameraPage.evaluate(name => {
@@ -1226,6 +1241,7 @@ try {
       advancedEditable: [...document.querySelectorAll('#advanced-parameters input[type="range"]')]
         .filter(input => !input.disabled).map(input => input.id.replace('parameter-', '')),
     }));
+    running.disabledBeforeCamera = disabledBeforeCamera;
     await cameraPage.locator('#camera-controls').screenshot({ path: path.join(qaRoot, 'camera-running.png') });
     await cameraPage.evaluate(() => { window.__cameraCanvas = document.querySelector('#rig-canvas'); });
     await cameraPage.click('#motion-tab');
@@ -1272,9 +1288,23 @@ try {
       sameCanvas: window.__cameraCanvas === document.querySelector('#rig-canvas'),
     }));
     await cameraPage.click('#camera-tab');
+    // Stop immediately after transfer, before the worker can acknowledge the frame.
+    await cameraPage.evaluate(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (...args) {
+        const result = post.apply(this, args);
+        if (args[0]?.type === 'frame') {
+          Worker.prototype.postMessage = post;
+          this.addEventListener('message', ({ data }) => {
+            if (data.type === 'consumed') window.__closedLastCameraFrame = true;
+          });
+          queueMicrotask(() => window.dispatchEvent(new Event('pagehide')));
+        }
+        return result;
+      };
+    });
     await cameraPage.click('#camera-start');
-    await cameraPage.waitForFunction(() => window.rigQa.getCameraState().state !== 'starting');
-    await cameraPage.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    await cameraPage.waitForFunction(() => window.__closedLastCameraFrame, null, { timeout: 45000 });
     const pagehide = await cameraPage.evaluate(() => window.rigQa.getCameraState());
     fakeCamera = { skipped: false, running, stopped, tabMotion, tabLayers, pagehide };
   } else console.log('SKIP camera inference: verified local model is not available.');
@@ -1333,6 +1363,7 @@ try {
     server = startServer(); await waitForServer();
   } });
   const checks = {
+    ...detail,
     ...live.checks,
     ...expressions.checks,
     ...voice.checks,
@@ -1343,8 +1374,9 @@ try {
       trackingDirections['head-up'].y < directionNeutral.y && trackingDirections['head-down'].y > directionNeutral.y &&
       trackingDirections['gaze-up'].y < directionNeutral.y && trackingDirections['gaze-down'].y > directionNeutral.y,
     cameraOnlyDisablesTrackedControls: fakeCamera.skipped || (
-      ['angleX', 'angleY', 'angleZ', 'body', 'eyeX', 'eyeY', 'eyeSmile', 'eyeSmileL', 'eyeSmileR', 'blush', 'tears', 'sweat', 'angerMark', 'mouthLaugh', 'mouthRound'].every(name => fakeCamera.running.advancedDisabled.includes(name)) &&
-      fakeCamera.running.advancedDisabled.length === 15 &&
+      JSON.stringify(fakeCamera.running.advancedDisabled.filter(name => !fakeCamera.running.disabledBeforeCamera.includes(name)).sort()) ===
+        JSON.stringify(['angleX', 'angleY', 'angleZ', 'body', 'eyeX', 'eyeY']) &&
+      fakeCamera.running.disabledBeforeCamera.every(name => fakeCamera.running.advancedDisabled.includes(name)) &&
       ['physAmp', 'soft', 'bust', 'eyeCY', 'eyeScaleL', 'mouthCY', 'mouthScale', 'brow', 'mouthForm', 'upperLid', 'eyeWide', 'eyeNarrow'].every(name => fakeCamera.running.advancedEditable.includes(name)) &&
       fakeCamera.running.adjustedParameters.physAmp === 1.5 && fakeCamera.running.adjustedParameters.eyeCY === 0.2 &&
       fakeCamera.running.adjustedParameters.mouthScale === 1.1 && fakeCamera.running.adjustedParameters.bust === 2),
@@ -1387,12 +1419,12 @@ try {
       codexStartRequest.expressionClaudePressed === 'false',
     additionalExpressionSelection:
       emptyExpressionSelectionDisabled &&
-      additionalCodexRequest.message.includes('--only eye_smile,blush') &&
-      additionalCodexRequest.message.includes('笑い目・頬の赤らみ') &&
-      additionalCodexRequest.message.includes('results/eye_smile.png と blush.png') &&
+      additionalCodexRequest.message.includes(`expression-requests ${fixtureJobId} --only eye_smile,blush,mouth_laugh `) &&
+      additionalCodexRequest.message.includes('足りない絵を作る表情: 笑顔。') &&
+      ['eye_smile', 'blush', 'mouth_laugh'].every(name => additionalCodexRequest.message.includes(`results/${name}.png`)) &&
       additionalCodexRequest.message.includes('同意済み') &&
-      additionalClaudeRequest.message.includes('--only eye_smile,blush') &&
-      additionalClaudeRequest.message.includes('そこで止まって') &&
+      additionalClaudeRequest.message.includes(`expression-requests ${fixtureJobId} --only eye_smile,blush,mouth_laugh `) &&
+      additionalClaudeRequest.message.includes('画像を用意する必要がある場合だけ待ち') &&
       !additionalClaudeRequest.message.includes('同意済み'),
     expressionRequestCopiesCurrentSavedPsd:
       waitingState.expressionRequestHidden === true &&
@@ -1408,12 +1440,12 @@ try {
       codexExpressionRequest.codexStepsHidden === false &&
       codexExpressionRequest.claudeStepsHidden === true &&
       selectedGeneratedState.expressionRequestBodyHidden === false &&
-      selectedGeneratedState.expressionRequestOpen === (selectedGeneratedProductionReady !== true) &&
+      selectedGeneratedState.expressionRequestOpen === false &&
       mobileExpressionRequestFits === true,
     expressionRequestClaudeStopsBeforeGeneration:
       claudeExpressionRequest.message.includes(`expression-requests ${fixtureJobId}`) &&
       claudeExpressionRequest.message.includes('画像を生成できません') &&
-      claudeExpressionRequest.message.includes('そこで止まって') &&
+      claudeExpressionRequest.message.includes('画像を用意する必要がある場合だけ待ち') &&
       !claudeExpressionRequest.message.includes('同意済み') &&
       !claudeExpressionRequest.message.includes('$still2rig-psd') &&
       !claudeExpressionRequest.message.includes(repositoryRoot) &&
@@ -1611,8 +1643,8 @@ try {
       blinkReopened.left > 0.9 &&
       blinkReopened.right > 0.9,
     advancedParametersExposeInternalDefaults:
-      advancedInitial.itemCount === 50 &&
-      advancedInitial.groupCount === 4 &&
+      JSON.stringify(advancedInitial.keys) === JSON.stringify(advancedInitial.profileKeys) &&
+      advancedInitial.groupCount === 5 &&
       advancedInitial.angleZ === 0 &&
       advancedInitial.physAmp === 2 &&
       advancedInitial.fhSoft === 0.4 &&
@@ -1762,6 +1794,10 @@ try {
   await fs.writeFile(path.join(qaRoot, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(JSON.stringify(report, null, 2));
   if (!report.pass) process.exitCode = 1;
+}
+
+try {
+  await checkPreview();
 } finally {
   await browser?.close();
   server.kill('SIGTERM');

@@ -8,6 +8,7 @@ export class FaceCamera {
   state: CameraState = 'off';
   private stream: MediaStream | null = null;
   private worker: Worker | null = null;
+  private frameInWorker = false;
   private generation = 0;
   private cancelInit: (() => void) | null = null;
   private clock: Worker | null = null;
@@ -30,7 +31,19 @@ export class FaceCamera {
     this.clock?.terminate(); this.clock = null;
     void this.reader?.cancel().catch(() => {}); this.reader = null;
     this.results = []; this.onSlow(false);
-    this.worker?.terminate(); this.worker = null;
+    const worker = this.worker;
+    this.worker = null;
+    if (worker && this.frameInWorker) {
+      // A transferred frame now belongs to the worker. Let its finally block
+      // close that frame while the camera tracks and controls stop immediately.
+      const terminate = () => { clearTimeout(timeout); worker.terminate(); };
+      const timeout = window.setTimeout(terminate, 30000);
+      worker.onmessage = ({ data }) => { if (data.type === 'consumed') terminate(); };
+      worker.onerror = terminate;
+    } else {
+      worker?.terminate();
+    }
+    this.frameInWorker = false;
     this.stream?.getTracks().forEach(track => track.stop()); this.stream = null;
     this.video.pause(); this.video.srcObject = null;
     this.pose = new TrackingPose();
@@ -79,7 +92,7 @@ export class FaceCamera {
             this.results.push(now);
             this.pose.update(readFace(data.matrix, data.categories), now);
           }
-          if (data.type === 'consumed') busy = false;
+          if (data.type === 'consumed') { busy = false; this.frameInWorker = false; }
           if (data.type === 'error') {
             finish(new Error('Face reader failed.'));
             this.stop(); this.status('model-error');
@@ -95,7 +108,10 @@ export class FaceCamera {
       const send = (frame: VideoFrame | ImageBitmap, now: number) => {
         if (generation !== this.generation || busy || now - lastSent < 33) { frame.close(); return; }
         lastSent = now; busy = true;
-        try { worker.postMessage({ type: 'frame', frame, timestamp: now }, [frame]); }
+        try {
+          worker.postMessage({ type: 'frame', frame, timestamp: now }, [frame]);
+          this.frameInWorker = true;
+        }
         catch { frame.close(); busy = false; this.stop(); this.status('model-error'); }
       };
       const Processor = (globalThis as typeof globalThis & { MediaStreamTrackProcessor?: TrackProcessor }).MediaStreamTrackProcessor;

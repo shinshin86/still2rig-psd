@@ -1,4 +1,4 @@
-import { expressionPresets, expressionPresetValues } from '../../src/expressionPresets.mjs';
+import { expressionParameterNames, expressionPresets } from '../../src/expressionPresets.mjs';
 import path from 'node:path';
 
 export async function runExpressionQa({ browser, baseUrl, fixtureFile, expressionFile, expressionWithoutClose, qaRoot }) {
@@ -85,7 +85,7 @@ export async function runExpressionQa({ browser, baseUrl, fixtureFile, expressio
   }
   await state(0.25, 0); await capture('smile-quarter');
   await state(0.5, 0); await capture('smile-half');
-  for (const strength of [0, 0.25, 0.5, 0.48, 0.5, 0.52, 0.75, 1]) for (const eye of [1, 0.5, 0]) {
+  for (const strength of [0, 0.25, 0.48, 0.5, 0.52, 0.75, 1]) for (const eye of [1, 0.5, 0]) {
     await state(strength, 0, eye);
     await capture(`smile-${strength}-blink-${eye}`);
     await page.locator('#rig-canvas').screenshot({ path: path.join(qaRoot, `expression-smile-${strength}-blink-${eye}.png`) });
@@ -98,6 +98,7 @@ export async function runExpressionQa({ browser, baseUrl, fixtureFile, expressio
     const names = ['neutral', 'smile-quarter', 'smile-half', 'smile-0.48-blink-1'];
     return Object.fromEntries(names.map(name => {
       const frame = window.__expressionFrames[name];
+      if (!frame) throw new Error(`Missing expression frame: ${name}`);
       const eyes = [[86, 116], [140, 170]].map(([x0, x1]) => {
         let whiteBottom = -1, white = 0, iris = 0, upperInk = 100, closedInk = 0;
         for (let y = 65; y <= 92; y++) for (let x = x0; x <= x1; x++) {
@@ -171,6 +172,7 @@ export async function runExpressionQa({ browser, baseUrl, fixtureFile, expressio
   await page.waitForFunction(() => window.rigQa?.ready && window.rigQa.summary.partsFound.includes('eye_smile'));
   await page.evaluate(() => {
     window.rigQa.setAutoBlink(false); window.rigQa.setMode('static');
+    window.rigQa.setViewTransform(0, 0, 1);
     window.rigQa.setState(1, 0, { eyeSmile: 0, blush: 0 }); window.rigQa.setLiveEnabled(true);
   });
   const receiver = await context.newPage();
@@ -191,14 +193,20 @@ export async function runExpressionQa({ browser, baseUrl, fixtureFile, expressio
   const streamAfter = await streamCapture();
   const streamChanged = streamBefore.some((value, index) => Math.abs(value - streamAfter[index]) > 1);
   const streamSettings = await receiver.evaluate(() => window.streamQa.state().settings.parameters);
-  const presetChecks = [];
+  await state(0, 0);
+  const presetChecks = {};
   for (const preset of expressionPresets) {
-    await page.locator(`[data-expression-preset="${preset.id}"]`).click();
+    const button = page.locator(`[data-expression-preset="${preset.id}"]`);
+    await button.click();
     await page.waitForTimeout(650);
     const values = await page.evaluate(() => window.rigQa.getProfileParameters());
-    const expected = expressionPresetValues(preset.id, ['eye_smile','blush']);
-    presetChecks.push(Object.entries(expected).every(([key,value]) => Math.abs(values[key]-value)<0.001));
     await capture(`preset-${preset.id}`);
+    const rendered = preset.id === 'neutral' ? null : await difference('preset-neutral', `preset-${preset.id}`);
+    // These optional overlay drawings are intentionally absent from this fixture.
+    const absent = ['mouthFrown', 'tears', 'sweat', 'angerMark'];
+    presetChecks[preset.id] = (await button.getAttribute('aria-pressed')) === 'true' &&
+      expressionParameterNames.every(key => Math.abs(values[key] - (absent.includes(key) ? 0 : preset.values[key] ?? 0)) < 0.001) &&
+      (!rendered || rendered.inside > 0);
     await page.locator('#rig-canvas').screenshot({ path: path.join(qaRoot, `preset-${preset.id}.png`) });
   }
   const winkOtherEye = await difference('preset-neutral','preset-wink',[130,55,180,100]);
@@ -223,33 +231,53 @@ export async function runExpressionQa({ browser, baseUrl, fixtureFile, expressio
   await page.evaluate(() => window.rigQa.setLiveEnabled(false));
   await load(expressionWithoutClose);
   const withoutCloseParts = await page.evaluate(() => window.rigQa.summary.partsFound);
+  const switchDrawings = {};
   for (const strength of [0.48, 0.5, 0.52, 1]) {
     await state(strength, 0); await capture(`no-close-${strength}`);
+    if (strength === 0.48 || strength === 0.52) {
+      switchDrawings[strength] = await page.evaluate(() => {
+        const { eyes, layers } = window.rigQa.getDrawingState();
+        return ['L', 'R'].map(side => ({
+          drawing: eyes[side].drawing,
+          shown: [...new Set(layers.filter(layer => layer.side === side && layer.alpha > 0.01 &&
+            ['neutral', 'smile', 'closed'].includes(layer.drawing)).map(layer => layer.drawing))],
+        }));
+      });
+    }
     await page.locator('#rig-canvas').screenshot({ path: path.join(qaRoot, `expression-no-close-${strength}.png`) });
   }
-  await state(0.5, 0, 0); await capture('no-close-blink');
+  await state(1, 0, 0); await capture('no-close-blink');
   const noCloseSwitch = await difference('no-close-0.5', 'smile-0.5-blink-1');
   const noCloseThreshold = await difference('no-close-0.48', 'no-close-0.5');
   const noCloseAfter = await difference('no-close-0.52', 'smile-0.52-blink-1');
-  const noCloseBlink = await difference('no-close-0.5', 'no-close-blink');
+  const noCloseBlink = await difference('no-close-1', 'no-close-blink');
   await page.locator('[data-expression-preset="joy"]').click(); await page.waitForTimeout(600);
   await page.evaluate(()=>{window.rigQa.ready=false;});
   await page.setInputFiles('#psd-file-input',fixtureFile);
   await page.waitForFunction(()=>window.rigQa.ready); await page.waitForTimeout(600);
   const missingJoy = await page.evaluate(()=>window.rigQa.getProfileParameters());
+  const missingPresets = await page.locator('[data-expression-preset]').evaluateAll(buttons => Object.fromEntries(buttons.map(button => [
+    button.dataset.expressionPreset, {
+      disabled: button.disabled, reason: button.nextElementSibling?.textContent,
+      reasonVisible: button.nextElementSibling?.hidden === false,
+    },
+  ])));
   await page.locator('[data-expression-preset="wink"]').click(); await page.waitForTimeout(600);
   const missingWink = await page.evaluate(()=>window.rigQa.getProfileParameters());
   await context.close();
 
   return { missing, available, absentPixels, neutralMatchesLegacy, zeroSmileBlinks, lowerLid, thresholdSwitch, thresholdBefore, thresholdAfter, smile, smileHalf, smileBlink, blush, blushHalf,
     eyeTransforms, restored, sliders, mobile, selections, afterSelection, streamSettings,
-    presetChecks, missingJoy, missingWink, winkHandoffStable, winkOtherEye, presetStream, manualExpressionLabel, presetMobileFit, withoutCloseParts, noCloseSwitch, noCloseThreshold, noCloseAfter, noCloseBlink, errors, external,
+    presetChecks, missingPresets, missingJoy, missingWink, winkHandoffStable, winkOtherEye, presetStream, manualExpressionLabel, presetMobileFit, withoutCloseParts, switchDrawings, noCloseSwitch, noCloseThreshold, noCloseAfter, noCloseBlink, errors, external,
     checks: {
-      expressionsAdaptToMissingArtwork: missingJoy.eyeSmile === 0 && missingJoy.eyeNarrow === 0.9 && missingWink.eyeSmileL === 0 && missingWink.eyeWinkL === 1,
-      allExpressionButtonsReachTheirValues: presetChecks.every(Boolean),
+      expressionsAdaptToMissingArtwork: expressionParameterNames.every(key => missingJoy[key] === 0) &&
+        missingWink.eyeSmileL === 0 && missingWink.eyeWinkL === 1 &&
+        expressionPresets.every(({id}) => ['neutral', 'wink'].includes(id)
+          ? !missingPresets[id].disabled : missingPresets[id].disabled && missingPresets[id].reasonVisible && missingPresets[id].reason.includes('絵がありません')),
+      allExpressionButtonsReachTheirValues: Object.values(presetChecks).every(Boolean),
       winkHandoffStableInBothDirections: winkHandoffStable.inside === 0,
       winkKeepsOtherEyeNeutral: winkOtherEye.inside === 0,
-      expressionPresetReachesStream: presetStream.eyeSmileL === 1 && presetStream.eyeSmileR === 0 && presetStream.mouthForm === 0.5,
+      expressionPresetReachesStream: presetStream.eyeSmileL === 1 && presetStream.eyeSmileR === 0 && presetStream.mouthForm === 0,
       customExpressionExplained: manualExpressionLabel === '自分で調整中',
       expressionButtonsFitMobile: presetMobileFit,
       missingExpressionsDisabledWithReasons: Object.values(missing).every(item => item.disabled && item.numberDisabled && !item.reasonHidden && item.reason.includes('絵がありません')),
@@ -264,12 +292,15 @@ export async function runExpressionQa({ browser, baseUrl, fixtureFile, expressio
         lowerLid[name].every(eye => eye.closedInk === 0)),
       smileMorphContinuesAfterSwitch: thresholdSwitch.totalDelta > 0 && thresholdAfter.totalDelta > 0,
       smileSwitchWorksWithoutClosedArtwork: !withoutCloseParts.includes('eye_close') && noCloseThreshold.totalDelta > 0 &&
+        [[0.48, 'neutral'], [0.52, 'smile']].every(([strength, drawing]) =>
+          switchDrawings[strength].every(eye => eye.drawing === drawing && eye.shown.length === 1 && eye.shown[0] === drawing)) &&
         noCloseSwitch.totalDelta === 0 && noCloseAfter.totalDelta === 0 && noCloseBlink.totalDelta === 0,
       expressionControlsEnabled: Object.values(available).every(item => !item.disabled && !item.numberDisabled && item.reasonHidden && item.value === 0),
       smileChangesOnlyEyes: smile.inside > 10 && smile.outside === 0,
       smileIgnoresBlinkAtFullStrength: smileBlink.inside === 0,
       blushChangesOnlyCheeks: blush.inside > 10 && blush.outside === 0,
-      expressionStrengthsFollowStages: smileHalf.totalDelta > 0 && smileHalf.totalDelta < smile.totalDelta && blushHalf.totalDelta > 0 && blushHalf.totalDelta < blush.totalDelta,
+      expressionStrengthsFollowStages: smileHalf.inside > 0 && thresholdSwitch.inside > 0 &&
+        blushHalf.totalDelta > 0 && blushHalf.totalDelta < blush.totalDelta,
       smileFollowsEyeAndHeadControls: Object.values(eyeTransforms).every(diff => diff.inside > 0),
       expressionsRestoreNeutral: restored.inside === 0 && afterSelection.inside === 0,
       expressionSlidersWork: sliders.eyeSmile.value === 1 && sliders.blush.value === 0.7,

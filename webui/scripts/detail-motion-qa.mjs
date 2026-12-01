@@ -1,0 +1,167 @@
+import { createHash } from 'node:crypto';
+import { installFixedMotionClock } from './fixed-motion-clock.mjs';
+
+const channels = ['detailClothRoot', 'detailHairLag', 'detailClothLag', 'detailSkirt', 'detailGaze', 'detailHair', 'detailShoulder',
+  'detailChest', 'detailCloth', 'detailAccessory'];
+
+export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixture }) {
+  const context = await browser.newContext();
+  await context.addInitScript(installFixedMotionClock, { fps: 60, seed: 17 });
+  const page = await context.newPage();
+  async function load(file) {
+    await page.goto(baseUrl + '/?autoload=0');
+    await page.setInputFiles('#psd-file-input', file);
+    await page.waitForFunction(() => {
+      globalThis.__motionQaClock.flush();
+      if (window.rigQa?.error) throw Error(window.rigQa.error);
+      return window.rigQa?.ready;
+    }, null, { polling: 20 });
+  }
+  async function frames(enabled, parameter, value = 0, tracking = false) {
+    await load(fixture);
+    const samples = await page.evaluate(({ enabled, parameter, value, tracking }) => {
+      const rig = window.rigQa, clock = globalThis.__motionQaClock;
+      const canvas = document.querySelector('#rig-canvas');
+      rig.setMode('static');
+      rig.setAutoBlink(false);
+      rig.setRuntimeKind(enabled ? 'extended' : 'original');
+      rig.setProfileParameter('detailGaze', 1);
+      if (parameter) rig.setProfileParameter(parameter, value);
+      rig.setState(1, 0);
+      clock.advance(600);
+      const poses = [canvas.toDataURL()];
+      rig.setMode(tracking ? 'physics' : 'idle-physics');
+      if (tracking) rig.setMotionTuning({ idleScale: 0, breathScale: 0, hairWindScale: 0 });
+      for (const angleX of [-.8, .8, 0]) {
+        const pose = { angleX, angleY: -.15, body: angleX * .5 };
+        if (tracking) rig.setTrackingInput(pose, 1);
+        else rig.setState(1, 0, pose);
+        clock.advance(200);
+        poses.push(canvas.toDataURL());
+      }
+      return poses;
+    }, { enabled, parameter, value, tracking });
+    return samples.map(sample => createHash('sha256').update(sample).digest('hex'));
+  }
+  try {
+    const base = await frames(false);
+    const full = await frames(true);
+    const checks = { detailNeutralMatchesOriginal: base[0] === full[0],
+      detailChangesMovingPose: base[1] !== full[1] };
+    for (const key of channels) {
+      const muted = await frames(true, key);
+      checks[key + 'ReachesPixels'] = full.slice(1).some((pose, i) => pose !== muted[i + 1]);
+    }
+    const tracked = await frames(true, undefined, 0, true);
+    const trackedWithSkirtMuted = await frames(true, 'detailSkirt', 0, true);
+    checks.trackedSkirtMovesWithoutIdle = tracked.slice(1).some((pose, i) => pose !== trackedWithSkirtMuted[i + 1]);
+    const fixed = await frames(true, 'detailOrnamentRoot', .80);
+    checks.detailOrnamentRootKeepsNeutral = full[0] === fixed[0];
+    checks.detailOrnamentRootReachesPixels = full.slice(1).some((pose, i) => pose !== fixed[i + 1]);
+    checks.detailOrnamentRootAvailable = await page.locator('#parameter-detailOrnamentRoot').isEnabled();
+    await page.evaluate(() => {
+      window.rigQa.setProfileParameter('detailClothRoot', .38);
+      document.querySelector('#save-detail-motion').click();
+    });
+    await load(otherFixture);
+    const other = await page.evaluate(() => ({
+      value: window.rigQa.getProfileParameters().detailMotion,
+      accessoryDisabled: document.querySelector('#parameter-detailAccessory').disabled,
+      rootDisabled: document.querySelector('#parameter-detailOrnamentRoot').disabled,
+      root: window.rigQa.getProfileParameters().detailOrnamentRoot,
+    }));
+    await load(fixture);
+    const saved = await page.evaluate(() => window.rigQa.getProfileParameters());
+    checks.detailSavedForMatchingPsd = other.value === 0 && saved.detailMotion === 1 && saved.detailClothRoot === .38;
+    checks.detailRequiresAccessoryArtwork = other.accessoryDisabled;
+    checks.detailOrnamentRootSavedForMatchingPsd = saved.detailOrnamentRoot === .80 && other.root === 0;
+    checks.detailOrnamentRootRequiresPendant = other.rootDisabled;
+    const conversation = await page.evaluate(() => {
+      const rig = window.rigQa;
+      const settle = () => globalThis.__motionQaClock.advance(650);
+      document.querySelector('#conversation-motion-toggle').click();
+      document.querySelector('[data-look="1"]').click();
+      const look = rig.getProfileParameters().eyeX;
+      rig.setVoiceMouth(.8);
+      rig.setTrackingInput({ mouthForm: 1 }, 1);
+      settle();
+      const rounded = rig.getMouthState();
+      rig.setTrackingInput({ mouthForm: -1 }, 1);
+      settle();
+      const smiling = rig.getMouthState();
+      rig.setState(1, 0, { mouthRound: 1 });
+      settle();
+      const manual = rig.getMouthState().drawing;
+      rig.setVoiceMouth(0);
+      settle();
+      const quiet = rig.getMouthState().drawing;
+      return { conversationLookButton: look === 1,
+        conversationRound: rounded.drawing === 'mouth_round' && rounded.visibleDrawings === 1,
+        conversationSmile: smiling.drawing === 'mouth_laugh' && smiling.visibleDrawings === 1,
+        conversationHonorsSelection: manual === 'mouth_round',
+        conversationQuietClosesMouth: quiet === 'mouth_close' };
+    });
+    Object.assign(checks, conversation);
+    // The OBS browser source receives settings through the real local relay.
+    const live = await browser.newContext({ viewport: { width: 360, height: 360 } });
+    try {
+      const sender = await live.newPage();
+      await sender.goto(baseUrl);
+      await sender.waitForFunction(() => window.rigQa?.ready);
+      const id = await sender.evaluate(() => {
+        window.rigQa.setRuntimeKind('extended');
+        window.rigQa.setProfileParameter('detailMotion', 0);
+        window.rigQa.setMode('idle-physics');
+        window.rigQa.setAutoBlink(false);
+        window.rigQa.setState(1, 0, { angleX: .85, detailCloth: .76 });
+        window.rigQa.setLiveEnabled(true);
+        return document.querySelector('#generated-psd-select').value;
+      });
+      const receiver = await live.newPage();
+      let psdRequests = 0;
+      receiver.on('request', request => {
+        if (new URL(request.url()).pathname.startsWith('/api/generated-psds/')) psdRequests++;
+      });
+      await receiver.goto(baseUrl + '/stream.html?psd=' + encodeURIComponent(id));
+      async function streamPose(enabled) {
+        await receiver.waitForFunction(value => {
+          const state = window.streamQa?.state();
+          return state?.ready && state.active && state.settings.parameters.detailMotion === value &&
+            state.settings.parameters.detailCloth === .76;
+        }, enabled);
+        // Allow the receiver to render several frames after the setting arrives.
+        await receiver.waitForTimeout(900);
+        return receiver.locator('canvas').screenshot();
+      }
+      await sender.locator('#conversation-motion-toggle').click();
+      await receiver.waitForFunction(() => window.streamQa.state().settings?.parameters.conversationMotion === 1);
+      checks.conversationStreamSetting = true;
+      const before = await streamPose(0);
+      await sender.locator('#detail-motion-toggle').click();
+      checks.detailStreamPoseChanges = !before.equals(await streamPose(1));
+      await receiver.waitForFunction(() => window.streamQa.state().runtimeKind === 'extended');
+      await receiver.evaluate(() => {
+        const buildRig = window.Rigger.buildRig;
+        window.__streamRigBuilds = 0;
+        window.Rigger.buildRig = function (...args) {
+          window.__streamRigBuilds++;
+          return buildRig.apply(this, args);
+        };
+      });
+      await sender.locator('#pointer-look').check();
+      const viewer = sender.locator('#rig-canvas');
+      await viewer.scrollIntoViewIfNeeded();
+      const bounds = await viewer.boundingBox();
+      await viewer.hover({ position: { x: bounds.width * .82, y: bounds.height * .44 } });
+      await receiver.waitForFunction(() => window.streamQa.state().lookTarget?.x > 0);
+      await sender.locator('#pointer-look').uncheck();
+      await receiver.waitForFunction(() => window.streamQa.state().active && window.streamQa.state().lookTarget === null);
+      checks.pointerLookRelayedAndReleased = true;
+      await sender.selectOption('#avatar-runtime', 'original');
+      await receiver.waitForFunction(() => window.streamQa.state().runtimeKind === 'original');
+      checks.streamSwitchesRuntime = await sender.evaluate(() => window.rigQa.getRuntimeKind() === 'original');
+      checks.streamReusesLoadedRig = psdRequests === 1 && await receiver.evaluate(() => window.__streamRigBuilds === 0);
+    } finally { await live.close(); }
+    return checks;
+  } finally { await context.close(); }
+}
