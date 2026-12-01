@@ -65,3 +65,13 @@ test('optional expression settings clamp strengths and reject non-finite values'
     const bad = state(); bad.settings.parameters[key] = invalid; assert.throws(() => parseLiveState(bad));
   }
 });
+test('full-body pose and automatic balance use their own signed and unsigned ranges', () => {
+  const value = state();
+  value.settings.runtimeKind = 'extended';
+  value.settings.parameters = { weightShift: -2, armSpreadRight: .3, armSpreadLeft: -1, weightShiftFollow: 2 };
+  assert.deepEqual(parseLiveState(value).settings.parameters, {
+    weightShift: -1, armSpreadRight: .3, armSpreadLeft: 0, weightShiftFollow: 1,
+  });
+  value.settings.parameters.weightShift = Infinity;
+  assert.throws(() => parseLiveState(value));
+});

@@ -6,6 +6,8 @@ import { advanceHairFollower, createHairFollower, type HairFollower } from './ha
 import { findHangingHeadwear, type Pendant } from './hangingHeadwear.mjs';
 import { createGarmentWeightField } from './garmentWeights.mjs';
 import { distanceToPaint } from './garmentContact';
+import { armPose, findArmJoints, isArmLayer, type ArmSide } from './armSpread.mjs';
+import { applyWeightShift, locateWeightShift } from './weightShift.mjs';
 import { detailPart, type DetailPart } from './detailMotion';
 import { createMouthController, mouthContour, mouthRestWeight, type MouthContour, type MouthFrame, type MouthSelection } from './mouthExpression.mjs';
 import { updateHairMotionInput, limitHairMotion, type HairMotionInput, type HairMotionLimitState } from './hairMotionLimit.mjs';
@@ -83,6 +85,7 @@ interface StrandSpring {
 }
 
 interface RenderLayer extends Anime25RigLayer {
+  armArtwork: boolean;
   fabric?: { freedom: Float32Array; reach: number; cellDiagonal: number };
   pendantVertices?: (Pendant | undefined)[];
   detailPart: DetailPart;
@@ -139,6 +142,8 @@ interface AnimationState extends Partial<ReturnType<ExtendedAvatarMotion['snapsh
 export interface Anime25RigAvatar {
   readonly runtimeKind: AvatarRuntimeKind;
   hasHangingHeadwear: () => boolean;
+  hasArmSpread: (side: ArmSide) => boolean;
+  hasWeightShift: () => boolean;
   setFaceInspectionCapture: (enabled: boolean) => void;
   getFaceInspectionFrame: () => { width: number; height: number; data: Uint8ClampedArray } | null;
   setEyeExpressionTarget: (values: Partial<PsdMotionParameters> | null) => void;
@@ -227,7 +232,9 @@ export function resolveBasePsdMotionParameters(
   motionEnabled: boolean,
 ): PsdMotionParameters {
   if (!motionEnabled) {
-    const values = { ...DEFAULT_PSD_MOTION_PARAMETERS };
+    const values = { ...DEFAULT_PSD_MOTION_PARAMETERS,
+      weightShift: profile.parameters.weightShift,
+      armSpreadLeft: profile.parameters.armSpreadLeft, armSpreadRight: profile.parameters.armSpreadRight };
     for (const name of expressionParameterNames) {
       const key = name as keyof PsdMotionParameters;
       values[key] = profile.parameters[key];
@@ -429,6 +436,7 @@ function createRenderLayer(
   const layer = { ...rigLayer } as RenderLayer;
   layer.group = layer.group || 'body';
   layer.bn = baseRigName(layer.name);
+  layer.armArtwork = Boolean(motion) && isArmLayer(layer.name);
   layer.detailPart = motion ? detailPart(layer.bn) : 'other';
 
   const cell = (layer.phys ? 30 : 42) * Math.max(0.6, canvasWidth / 768);
@@ -725,7 +733,9 @@ function createRenderer(
   const layers = rig.layers
     .map((layer) => createRenderLayer(gl, layer, canvasWidth, canvasHeight, anchors, motion))
     .filter((layer): layer is RenderLayer => Boolean(layer));
+  const weightSupport = motion ? locateWeightShift(layers, anchors, canvasWidth, canvasHeight) : null;
   const headwearMeshes = motion ? prepareExtendedMeshes(layers, gl, anchors, canvasWidth, canvasHeight, motion) : [];
+  const arms = motion ? findArmJoints(layers, anchors, rig.canvas) : null;
   const mouthContours: Record<string, MouthContour> = {};
   for (const layer of layers) if (layer.bn.startsWith('mouth_')) {
     const contour = mouthContour(layer,true,layer.bn==='mouth_close');
@@ -928,10 +938,17 @@ function createRenderer(
     const centerY = layer.y + layer.h / 2;
     const pendantAngle = layer.pendantVertices && secondary ? secondary.ornament * detail * params.detailAccessory * .34 : 0;
     const pendantSin = Math.sin(pendantAngle), pendantCosDelta = Math.cos(pendantAngle) - 1;
+    const leftArm = layer.armArtwork && arms ? armPose(arms.left, params.armSpreadLeft) : null;
+    const rightArm = layer.armArtwork && arms ? armPose(arms.right, params.armSpreadRight) : null;
 
     for (let index = 0; index < base.length; index += 2) {
       let x = base[index];
       let y = base[index + 1];
+      const arm = x >= neckPivot.cx ? leftArm : rightArm;
+      if (arm) {
+        arm(x, y, output, index);
+        x = output[index]; y = output[index + 1];
+      }
       const vertex = index >> 1;
       layer.inkVisibility[vertex] = 1;
       layer.lidShade[vertex] = 0;
@@ -1396,6 +1413,10 @@ function createRenderer(
       }
     }
     if (voiceMouth !== null) target.mouthOpen = Math.max(target.mouthOpen, voiceMouth);
+    if (!weightSupport) target.weightShift = 0;
+    else if (motionEnabled && motion) {
+      motion.balance(target, trackingInput, trackingWeight, idleIntensity * motionTuning.idleScale, time);
+    }
     const trackingLipWidth = motion?.lipWidth(target, profile.parameters, trackingInput, trackingWeight, mouthContours) ?? false;
     for (const key of Object.keys(current) as (keyof MotionParams)[]) {
       // Zero selects a different, artwork-specific pivot for each tassel.
@@ -1546,6 +1567,7 @@ function createRenderer(
         continue;
       }
       deform(layer, params);
+      if (weightSupport && params.weightShift) applyWeightShift(layer.cur, weightSupport, params.weightShift);
       const sampledMouth=Boolean(mouthFramebuffer&&layer.bn.startsWith('mouth_'));
       if(sampledMouth) {
         gl.bindFramebuffer(gl.FRAMEBUFFER,mouthFramebuffer);
@@ -1630,7 +1652,9 @@ function createRenderer(
 
   return {
     runtimeKind: motion ? 'extended' : 'original',
+    hasWeightShift: () => weightSupport !== null,
     hasHangingHeadwear: () => headwearMeshes.length > 0,
+    hasArmSpread: side => Boolean(arms?.[side]),
     setFaceInspectionCapture(enabled) {
       if (enabled && !faceInspection) {
         const texture = gl.createTexture(), framebuffer = gl.createFramebuffer();

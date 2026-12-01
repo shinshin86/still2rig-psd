@@ -23,6 +23,16 @@ export class ExtendedAvatarMotion {
     this.conversation = createConversationState();
   }
 
+  balance(target: PsdMotionParameters, tracking: Tracking, trackingWeight: number, idle: number, time: number) {
+    const follow = target.detailMotion * target.weightShiftFollow;
+    if (!follow) return;
+    // A camera body estimate replaces the idle rhythm as tracking gains confidence.
+    const confidence = tracking?.body === undefined ? 0 : trackingWeight;
+    const idleShift = idle * .30 * Math.sin(time * .43);
+    const shift = idleShift * (1 - confidence) + (tracking?.body ?? 0) * confidence;
+    target.weightShift = clamp(target.weightShift + shift * follow * (1 - Math.abs(target.weightShift)));
+  }
+
   gaze(target: PsdMotionParameters, authored: PsdMotionParameters, tracking: Tracking, idle: number, time: number) {
     const amount = target.detailMotion * target.detailGaze * idle;
     if (!amount) return;
@@ -69,7 +79,7 @@ export class ExtendedAvatarMotion {
       this.detail.ready = false;
       return;
     }
-    this.secondary = sampleDetailMotion(this.detail, dt, params.angleX, params.angleZ, params.body,
+    this.secondary = sampleDetailMotion(this.detail, dt, params.angleX, params.angleZ, params.body + .28 * params.weightShift,
       params.angleY, params.breath, drive, breeze, params.detailClothLag, params.armPos - params.armY * .75);
     if (!movingChest) this.secondary.chest = 0;
   }

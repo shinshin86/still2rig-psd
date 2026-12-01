@@ -1,4 +1,4 @@
-import { createDefaultPsdMotionProfile } from './psdMotionProfile';
+import { createDefaultPsdMotionProfile, PSD_MOTION_PARAMETER_DEFINITIONS } from './psdMotionProfile';
 import { installPointerLook } from './pointerLook';
 import { detectAnime25RigFromBuffer } from './rig/anime25Rig';
 import { createAvatarRuntime } from './rig/avatarRuntime';
@@ -36,6 +36,14 @@ async function showAvatar() {
     const profile = createDefaultPsdMotionProfile();
     profile.runtimeKind = kind;
     profile.parameters.detailMotion = kind === 'extended' ? 1 : 0;
+    if (kind === 'extended') {
+      for (const { key, group, min, max } of PSD_MOTION_PARAMETER_DEFINITIONS) {
+        if (group !== 'pose') continue;
+        const raw = query.get(key)?.trim();
+        const value = Number(raw);
+        if (raw && Number.isFinite(value)) profile.parameters[key] = Math.min(max, Math.max(min, value));
+      }
+    }
     profile.automation.randomMotion = false;
     const avatar = createAvatarRuntime(kind, canvas, rig);
     avatar.setMotionProfile(profile);

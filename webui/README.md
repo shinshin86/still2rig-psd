@@ -95,6 +95,13 @@ Use **このPSDの動きの設定を保存** to remember the selected mode and d
 settings for the same PSD in this browser. The stream view follows the preview's
 selection.
 
+Under **細かい設定 → 腰と腕のポーズ**, shift the character's weight to either
+side or open each arm independently. Arm labels refer to the character's own
+left and right. Each arm control requires a separately painted arm or sleeve
+with a usable shoulder attachment. A cropped bust uses a smaller weight shift.
+The automatic weight shift follows the idle rhythm or the camera's estimate of
+body lean. Set its strength to zero for a purely manual pose.
+
 The renderer recognizes separate `sleeve`, `skirt`, `earwear`, `hair ribbon`,
 `neckwear`, `neck ribbon`, and `necktie` layers when supplied in a PSD.
 If a `headwear` layer contains hanging ornaments, the accessory strength also
@@ -140,6 +147,11 @@ character return to its idle pose. Append `&look=off` to disable this interactio
 The background is transparent and the whole PSD fits inside the frame. For a tighter
 crop, append `&fit=cover` to the URL. To use the original motion, append
 `&runtime=original`. In HTML attributes, write the separator as `&amp;`.
+
+The extended player also accepts `weightShift` (−1 to 1, positive towards the
+right of the screen), `armSpreadLeft` and `armSpreadRight` (0 to 1), and
+`weightShiftFollow` (0 to 1). For example, `&armSpreadRight=0.7` opens the
+character's right arm if the artwork supports it.
 
 ## Expected PSD structure
 

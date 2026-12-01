@@ -61,6 +61,8 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
     checks.detailOrnamentRootAvailable = await page.locator('#parameter-detailOrnamentRoot').isEnabled();
     await page.evaluate(() => {
       window.rigQa.setProfileParameter('detailClothRoot', .38);
+      window.rigQa.setProfileParameter('weightShift', -.65);
+      window.rigQa.setProfileParameter('weightShiftFollow', .25);
       document.querySelector('#save-detail-motion').click();
     });
     await load(otherFixture);
@@ -73,6 +75,8 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
     await load(fixture);
     const saved = await page.evaluate(() => window.rigQa.getProfileParameters());
     checks.detailSavedForMatchingPsd = other.value === 0 && saved.detailMotion === 1 && saved.detailClothRoot === .38;
+    checks.weightShiftSavedForMatchingPsd = saved.weightShift === -.65 && saved.weightShiftFollow === .25;
+    checks.weightShiftControlAvailable = await page.locator('#parameter-weightShift').isEnabled();
     checks.detailRequiresAccessoryArtwork = other.accessoryDisabled;
     checks.detailOrnamentRootSavedForMatchingPsd = saved.detailOrnamentRoot === .80 && other.root === 0;
     checks.detailOrnamentRootRequiresPendant = other.rootDisabled;
@@ -139,6 +143,15 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
       const before = await streamPose(0);
       await sender.locator('#detail-motion-toggle').click();
       checks.detailStreamPoseChanges = !before.equals(await streamPose(1));
+      await sender.evaluate(() => {
+        window.rigQa.setProfileParameter('weightShift', -.75);
+        window.rigQa.setProfileParameter('armSpreadRight', .6);
+      });
+      await receiver.waitForFunction(() => {
+        const p = window.streamQa.state().settings?.parameters;
+        return p?.weightShift === -.75 && p.armSpreadRight === .6;
+      });
+      checks.bodyPoseReachesStream = true;
       await receiver.waitForFunction(() => window.streamQa.state().runtimeKind === 'extended');
       await receiver.evaluate(() => {
         const buildRig = window.Rigger.buildRig;
@@ -162,6 +175,24 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
       checks.streamSwitchesRuntime = await sender.evaluate(() => window.rigQa.getRuntimeKind() === 'original');
       checks.streamReusesLoadedRig = psdRequests === 1 && await receiver.evaluate(() => window.__streamRigBuilds === 0);
     } finally { await live.close(); }
+    // Isolate the camera estimate from blinking, idle motion and fabric physics.
+    await load(fixture);
+    Object.assign(checks, await page.evaluate(() => {
+      const qa = window.rigQa;
+      qa.setRuntimeKind('extended');
+      qa.setMode('static');
+      qa.setAutoBlink(false);
+      qa.setTrackingInput({ body: .8 }, 1);
+      function rendered(shift, follow) {
+        qa.setProfileParameter('weightShift', shift);
+        qa.setProfileParameter('weightShiftFollow', follow);
+        globalThis.__motionQaClock.advance(2200);
+        return document.querySelector('#rig-canvas').toDataURL();
+      }
+      const manual = rendered(1, 0);
+      return { fullManualShiftKeepsItsPose: manual === rendered(1, 1),
+        cameraCanDriveWeightShift: rendered(0, 1) !== rendered(0, 0) };
+    }));
     return checks;
   } finally { await context.close(); }
 }

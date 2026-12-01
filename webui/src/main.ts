@@ -20,6 +20,7 @@ import {
 } from './rig/anime25Renderer';
 import {
   createDefaultPsdMotionProfile,
+  isExtendedMotionGroup,
   readStoredPsdMotionProfile, saveStoredPsdMotionProfile, sha256Hex,
   DEFAULT_PSD_MOTION_PARAMETERS,
   PSD_MOTION_PARAMETER_DEFINITIONS,
@@ -225,7 +226,7 @@ const detailToggle = requireElement<HTMLButtonElement>('#detail-motion-toggle');
 const runtimeSelect = requireElement<HTMLSelectElement>('#avatar-runtime');
 const saveDetail = requireElement<HTMLButtonElement>('#save-detail-motion');
 const detailStatus = requireElement<HTMLElement>('#detail-motion-status');
-const detailDefinitions = PSD_MOTION_PARAMETER_DEFINITIONS.filter(definition => definition.group === 'detail');
+const extendedDefinitions = PSD_MOTION_PARAMETER_DEFINITIONS.filter(definition => isExtendedMotionGroup(definition.group));
 let detailModelHash = '';
 function detailStorage(): Storage | null {
   try { return window.localStorage; } catch { return null; }
@@ -370,6 +371,7 @@ const tuningKeys: Record<TuningInputId, keyof UiMotionTuning> = {
 };
 
 const PARAMETER_GROUP_LABELS: Record<PsdMotionParameterGroup, string> = {
+  pose: '腰と腕のポーズ',
   face: '姿勢・上半身',
   eyes: '目・眉',
   mouth: '口',
@@ -568,11 +570,11 @@ function createAdvancedParameterControls(): void {
     (definition) => !BASIC_PARAMETER_KEYS.has(definition.key) && !definition.hidden,
   );
   requireElement<HTMLElement>('#advanced-count').textContent = `${definitions.length}項目`;
-  for (const group of ['detail', 'face', 'eyes', 'mouth', 'physics'] as const) {
+  for (const group of ['pose', 'detail', 'face', 'eyes', 'mouth', 'physics'] as const) {
     const groupDefinitions = definitions.filter((definition) => definition.group === group);
     const details = document.createElement('details');
     details.className = 'parameter-group';
-    if (group === 'detail') {
+    if (isExtendedMotionGroup(group)) {
       details.dataset.extendedOnly = '';
       details.hidden = true;
     }
@@ -1723,7 +1725,7 @@ async function activatePsd(
     detailModelHash = hash;
     const saved = readStoredPsdMotionProfile(detailStorage(), hash);
     kind = saved.profile.runtimeKind;
-    for (const { key } of detailDefinitions) {
+    for (const { key } of extendedDefinitions) {
       profileParameters[key] = saved.profile.parameters[key];
       syncAdvancedParameterControl(key);
     }
@@ -2102,6 +2104,14 @@ function setCameraConflicts(active: boolean): void {
   ]);
   const hasHangingHeadwear = avatar?.hasHangingHeadwear() ?? false;
   for (const [name, control] of advancedControls) {
+    if (control.definition.group === 'pose') {
+      const arm = name === 'armSpreadLeft' ? 'left' : name === 'armSpreadRight' ? 'right' : null;
+      const available = arm ? avatar?.hasArmSpread(arm) : avatar?.hasWeightShift();
+      control.range.disabled = control.number.disabled = !available;
+      control.unavailable.hidden = Boolean(available);
+      control.unavailable.textContent = arm ? 'この腕は、肩から動かせる形で服と分かれていません。' : 'このPSDでは重心を移せる範囲の胴体が見つかりませんでした。';
+      continue;
+    }
     const part = name === 'eyeSurprised' ? 'eyes_surprised' : name === 'eyeShy' ? 'eyes_shy' : name === 'eyeFlustered' ? 'eyes_flustered' : name === 'eyeHalf' ? 'eyes_half' : name === 'eyeSad' ? 'eyes_sad' : name === 'eyeAngry' ? 'eyes_angry' : name === 'mouthFrown' ? 'mouth_frown' : name.startsWith('eyeSmile') ? 'eye_smile' : name === 'blush' || name === 'tears' || name === 'sweat' ? name : name === 'angerMark' ? 'anger_mark' : name === 'mouthLaugh' ? 'mouth_laugh' : name === 'mouthRound' ? 'mouth_round' : null;
     const detailParts = detailLayers[name as keyof typeof detailLayers];
     const missingOrnament = name === 'detailOrnamentRoot' && !hasHangingHeadwear;
@@ -2133,7 +2143,7 @@ function installEventListeners(): void {
     const saved = readStoredPsdMotionProfile(storage, detailModelHash);
     if (saved.ok) {
       saved.profile.runtimeKind = avatar?.runtimeKind ?? 'original';
-      for (const { key } of detailDefinitions) saved.profile.parameters[key] = profileParameters[key];
+      for (const { key } of extendedDefinitions) saved.profile.parameters[key] = profileParameters[key];
     }
     const ok = saved.ok && saveStoredPsdMotionProfile(storage, detailModelHash, saved.profile).ok;
     detailStatus.textContent = ok ? 'このブラウザに保存しました。次に同じPSDを開くと反映されます。' : 'このブラウザに保存できませんでした。';
