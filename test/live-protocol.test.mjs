@@ -65,13 +65,17 @@ test('optional expression settings clamp strengths and reject non-finite values'
     const bad = state(); bad.settings.parameters[key] = invalid; assert.throws(() => parseLiveState(bad));
   }
 });
-test('full-body pose and automatic balance use their own signed and unsigned ranges', () => {
+test('the relay clamps balance controls and ignores retired arm poses from older senders', () => {
   const value = state();
   value.settings.runtimeKind = 'extended';
-  value.settings.parameters = { weightShift: -2, armSpreadRight: .3, armSpreadLeft: -1, weightShiftFollow: 2 };
+  value.settings.parameters = { weightShift: -2, armSpreadRight: .3, armSpreadLeft: -1, armY: .75, armPos: .5, weightShiftFollow: 2 };
   assert.deepEqual(parseLiveState(value).settings.parameters, {
-    weightShift: -1, armSpreadRight: .3, armSpreadLeft: 0, weightShiftFollow: 1,
+    weightShift: -1, weightShiftFollow: 1,
   });
+  value.settings.runtimeKind = 'original';
+  const savedOriginal = parseLiveState(value).settings.parameters;
+  assert.equal(savedOriginal.armY, .75);
+  assert.equal(savedOriginal.armPos, .5);
   value.settings.parameters.weightShift = Infinity;
   assert.throws(() => parseLiveState(value));
 });

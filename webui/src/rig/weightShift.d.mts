@@ -1,4 +1,7 @@
-interface Bounds { bn: string; x: number; y: number; w: number; h: number }
+interface Bounds {
+  bn: string; x: number; y: number; w: number; h: number;
+  img?: { width: number; height: number; data: Uint8ClampedArray };
+}
 interface Anchors {
   face: { x0: number; x1: number; y0: number; y1: number; cy: number };
   neckBottom: number;
@@ -6,8 +9,11 @@ interface Anchors {
 }
 interface WeightShiftSupport {
   supportY: number; hipY: number; hipX: number; shoulderY: number;
-  standing: boolean; travel: number; lean: number;
+  standing: boolean; stance: { left: number; right: number; groundedClothingY: number | null } | null;
+  travel: number; lean: number;
 }
 export function locateWeightShift(layers: readonly Bounds[], anchors: Anchors,
   canvasWidth: number, canvasHeight: number): WeightShiftSupport | null;
+export function groundStandingLegs(points: Float32Array, base: Float32Array,
+  support: WeightShiftSupport | null, layer: Bounds): void;
 export function applyWeightShift(points: Float32Array, support: WeightShiftSupport | null, amount: number): void;

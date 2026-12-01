@@ -26,6 +26,8 @@
 
   var SLOTS = {
     'back hair':   { depth: 0.55, group: 'head', phys: 'hair' },
+    'legwear':     { depth: 1.00, group: 'body' },
+    'footwear':    { depth: 1.00, group: 'body' },
     'bottomwear':  { depth: 0.88, group: 'body' },
     'neck':        { depth: 0.95, group: 'body' },
     'topwear':     { depth: 0.90, group: 'body' },

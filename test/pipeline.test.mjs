@@ -62,6 +62,22 @@ test('rejects the 24px shifted mouth negative fixture', () => {
   assert.equal(result.qa.productionReady, false);
 });
 
+test('exports drawn legwear and shoes behind clothing and omits absent or transparent parts', () => {
+  const root = tempRoot('lower-body');
+  const layers = fixture(root);
+  fs.copyFileSync(path.join(layers, 'face.png'), path.join(layers, 'bottomwear.png'));
+  const withoutLegs = buildAndQa(root, layers);
+  fs.copyFileSync(path.join(layers, 'nose.png'), path.join(layers, 'footwear.png'));
+  assert.deepEqual(buildAndQa(root, layers).build.layerOrder, withoutLegs.build.layerOrder);
+  fs.copyFileSync(path.join(layers, 'topwear.png'), path.join(layers, 'legwear.png'));
+  fs.copyFileSync(path.join(layers, 'irides.png'), path.join(layers, 'footwear.png'));
+  const complete = buildAndQa(root, layers);
+  const lowerBody = ['legwear', 'footwear', 'bottomwear', 'topwear'];
+  assert.deepEqual(complete.qa.layerOrder.filter(name => lowerBody.includes(name)), lowerBody);
+  assert.equal(complete.qa.checks.lowerBodyOrder, true);
+  assert.equal(complete.qa.productionReady, true);
+});
+
 test('closed-eye registration follows the eye outline instead of inward-looking irises', () => {
   const root = tempRoot('outline');
   const layerDir = fixture(root, '--inward-irises', '--scale', '4');
@@ -133,6 +149,8 @@ test('keeps derived preview expressions out of production readiness', () => {
 test('runs prepare, verified import, and finalize through the public CLI', () => {
   const fixtureRoot = tempRoot('e2e-fixture');
   const layerDir = fixture(fixtureRoot);
+  fs.copyFileSync(path.join(layerDir, 'topwear.png'), path.join(layerDir, 'legwear.png'));
+  fs.copyFileSync(path.join(layerDir, 'irides.png'), path.join(layerDir, 'footwear.png'));
   const jobId = `e2e-${process.pid}-${Date.now()}`;
   const source = path.join(layerDir, 'face.png');
   const manifest = prepareJob(source, jobId);
@@ -168,6 +186,7 @@ test('runs prepare, verified import, and finalize through the public CLI', () =>
   const job = JSON.parse(fs.readFileSync(path.join(jobDir, 'job.json'), 'utf8'));
   const finalizedQa = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, job.result.qaReport), 'utf8'));
   assert.equal(job.state, 'production-structure-ready', JSON.stringify(finalizedQa, null, 2));
+  assert.deepEqual(finalizedQa.layerOrder.filter(name => ['legwear', 'footwear'].includes(name)), ['legwear', 'footwear']);
   assert.equal(job.result.productionReady, true);
   assert.ok(fs.existsSync(path.join(PROJECT_ROOT, job.result.psd)));
   const inspection = JSON.parse(fs.readFileSync(path.join(jobDir, 'reports', 'layer-inspection.json'), 'utf8'));

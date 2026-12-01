@@ -289,6 +289,8 @@ export function runQa({ psdFile, layerDir, buildReportFile, reportFile }) {
     requiredLayers: required.every((name) => positions.has(name)),
     uniqueLayerNames: new Set(names).size === names.length,
     visibleLayerPixels: visible,
+    lowerBodyOrder: before('legwear', 'footwear') && ['legwear', 'footwear'].every(name =>
+      ['bottomwear', 'topwear', 'neck', 'face'].every(front => before(name, front))),
     armsBehindTopwear: before('handwear', 'topwear'),
     bodyBehindNeck: before('topwear', 'neck') && before('handwear', 'neck'),
     neckBehindFace: before('neck', 'face'),

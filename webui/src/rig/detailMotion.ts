@@ -23,7 +23,7 @@ export function detailPart(name: string): DetailPart {
 type Follower = { position: number; velocity: number };
 const follower = (): Follower => ({ position: 0, velocity: 0 });
 export function createDetailState() {
-  return { cloth: follower(), hem: follower(), cuff: follower(), ornament: follower(), chest: follower(), ready: false };
+  return { cloth: follower(), hem: follower(), ornament: follower(), chest: follower(), ready: false };
 }
 export type DetailState = ReturnType<typeof createDetailState>;
 
@@ -50,7 +50,7 @@ function swing(s: Follower, target: number, dt: number, reset: boolean, damping 
   return Math.tanh(next * 2);
 }
 export function sampleDetailMotion(state: DetailState, dt: number, yaw: number, tilt: number,
-  body: number, nod: number, breath: number, drive: number, breeze: number, clothLag: number, armLift: number) {
+  body: number, nod: number, breath: number, drive: number, breeze: number, clothLag: number) {
   const reset = !state.ready || drive <= 0;
   state.ready = drive > 0;
   const head = yaw + .45 * tilt;
@@ -59,7 +59,6 @@ export function sampleDetailMotion(state: DetailState, dt: number, yaw: number, 
   return {
     cloth: drive * (swing(state.cloth, torso, dt, reset, rate * .85, rate) + .10 * breeze),
     hem: drive * (swing(state.hem, torso, dt, reset, rate * .55, rate * .78) + .14 * breeze),
-    cuff: drive * swing(state.cuff, armLift, dt, reset, rate * .76, rate * .93),
     ornament: drive * swing(state.ornament, head + .16 * body, dt, reset),
     chest: drive * follow(state.chest, .65 * nod + .28 * breath, 9, dt, reset),
   };

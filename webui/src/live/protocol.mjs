@@ -43,7 +43,14 @@ export function parseLiveState(value) {
       (s.runtimeKind !== undefined && !['original', 'extended'].includes(s.runtimeKind)) ||
       !['static', 'physics', 'idle-physics'].includes(s.mode) || typeof s.autoBlink !== 'boolean') throw new Error('Invalid settings');
   const parameters = numbers(s.parameters, parameterRanges);
+  // Allow older senders to keep sending poses without forwarding retired arm controls.
+  delete parameters.armSpreadLeft;
+  delete parameters.armSpreadRight;
   const runtimeKind = s.runtimeKind ?? (parameters.detailMotion > 0 || parameters.conversationMotion > 0 ? 'extended' : 'original');
+  if (runtimeKind === 'extended') {
+    delete parameters.armY;
+    delete parameters.armPos;
+  }
   const point = value.lookTarget;
   if (point != null && !keysOnly(point, ['x', 'y'])) throw new Error('Invalid look target');
   return {

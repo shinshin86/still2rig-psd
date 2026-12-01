@@ -48,6 +48,22 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
     const full = await frames(true);
     const checks = { detailNeutralMatchesOriginal: base[0] === full[0],
       detailChangesMovingPose: base[1] !== full[1] };
+    Object.assign(checks, await page.evaluate(() => {
+      const qa = window.rigQa;
+      qa.setMode('static');
+      qa.setAutoBlink(false);
+      const rendered = (amount) => {
+        qa.setState(1, 0, { armY: amount, armPos: amount, armSpreadLeft: amount, armSpreadRight: amount });
+        globalThis.__motionQaClock.advance(2000);
+        return document.querySelector('#rig-canvas').toDataURL();
+      };
+      const shown = () => !document.querySelector('#parameter-armY').closest('label').hidden;
+      const hidden = !shown() && !document.querySelector('#parameter-armSpreadRight');
+      const same = rendered(0) === rendered(1);
+      qa.setRuntimeKind('original');
+      return { extendedKeepsDrawnArmPose: same && hidden,
+        originalKeepsArmControls: shown() && rendered(0) !== rendered(1) };
+    }));
     for (const key of channels) {
       const muted = await frames(true, key);
       checks[key + 'ReachesPixels'] = full.slice(1).some((pose, i) => pose !== muted[i + 1]);
@@ -145,11 +161,11 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
       checks.detailStreamPoseChanges = !before.equals(await streamPose(1));
       await sender.evaluate(() => {
         window.rigQa.setProfileParameter('weightShift', -.75);
-        window.rigQa.setProfileParameter('armSpreadRight', .6);
+        window.rigQa.setProfileParameter('weightShiftFollow', .6);
       });
       await receiver.waitForFunction(() => {
         const p = window.streamQa.state().settings?.parameters;
-        return p?.weightShift === -.75 && p.armSpreadRight === .6;
+        return p?.weightShift === -.75 && p.weightShiftFollow === .6;
       });
       checks.bodyPoseReachesStream = true;
       await receiver.waitForFunction(() => window.streamQa.state().runtimeKind === 'extended');

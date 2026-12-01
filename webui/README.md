@@ -88,17 +88,17 @@ The shoulders, upper garment, loose fabric and hair tips respond to breathing
 and changes in direction. Adjust the hair and fabric response time, how much
 fabric stays attached at the shoulder or waist, and each region's strength under detailed
 settings. Idle gaze is optional. Face turns use the original rig.
-The torso drives the loose sides of a jacket. An isolated sleeve can also follow
-an arm lift, and a skirt trails the waist. For a cropped portrait, motion tapers
-near the edge of the picture.
+Loose sleeves and jacket edges follow the torso, and a skirt trails the waist.
+For a cropped portrait, motion tapers near the edge of the picture.
 Use **このPSDの動きの設定を保存** to remember the selected mode and detail
 settings for the same PSD in this browser. The stream view follows the preview's
 selection.
 
-Under **細かい設定 → 腰と腕のポーズ**, shift the character's weight to either
-side or open each arm independently. Arm labels refer to the character's own
-left and right. Each arm control requires a separately painted arm or sleeve
-with a usable shoulder attachment. A cropped bust uses a smaller weight shift.
+Under **細かい設定 → 重心**, shift the character's weight to either side.
+Arms follow the body in their drawn pose. A cropped bust uses a smaller weight shift.
+When the renderer detects two foot contacts, both feet stay planted as the body leans.
+The knee on the loaded side stays closer to its ankle, while the other knee moves inward.
+The PSD exporter accepts optional `legwear.png` and `footwear.png` artwork for separate leg and shoe layers.
 The automatic weight shift follows the idle rhythm or the camera's estimate of
 body lean. Set its strength to zero for a purely manual pose.
 
@@ -148,10 +148,9 @@ The background is transparent and the whole PSD fits inside the frame. For a tig
 crop, append `&fit=cover` to the URL. To use the original motion, append
 `&runtime=original`. In HTML attributes, write the separator as `&amp;`.
 
-The extended player also accepts `weightShift` (−1 to 1, positive towards the
-right of the screen), `armSpreadLeft` and `armSpreadRight` (0 to 1), and
-`weightShiftFollow` (0 to 1). For example, `&armSpreadRight=0.7` opens the
-character's right arm if the artwork supports it.
+The extended player accepts `weightShift` (−1 to 1, positive towards the
+right of the screen) and `weightShiftFollow` (0 to 1). For example,
+`&weightShift=0.7&weightShiftFollow=0` holds a pose towards the right.
 
 ## Expected PSD structure
 

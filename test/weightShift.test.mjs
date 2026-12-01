@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyWeightShift, locateWeightShift } from '../webui/src/rig/weightShift.mjs';
+import { applyWeightShift, groundStandingLegs, locateWeightShift } from '../webui/src/rig/weightShift.mjs';
 
 const anchors = { face: { x0: 140, y0: 50, x1: 240, y1: 155, cy: 102 }, neckBottom: 170, neckPivot: { cx: 190 } };
 const bounds = (bn, x, y, w, h) => ({ bn, x, y, w, h });
@@ -16,6 +16,20 @@ const moved = (support, weight, x, y) => {
   return Array.from(v);
 };
 const close = (a, b) => assert.ok(Math.abs(a - b) < .0001, `${a} != ${b}`);
+
+function paintedLower(name, spans, gapRows = Infinity) {
+  const w = 136, h = 194;
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (y < h - gapRows || spans.some(([lo, hi]) => x >= lo && x < hi)) data[4 * (y * w + x) + 3] = 255;
+    }
+  }
+  return { ...bounds(name, 122, 391, w, h), img: { width: w, height: h, data } };
+}
+
+const paired = paintedLower('bottomwear', [[18, 54], [82, 118]]);
+const supported = locate([shirt, skirt, paired]);
 
 test('both feet remain planted while the hips travel farther than the head', () => {
   assert(full.standing);
@@ -66,4 +80,53 @@ test('neutral, missing, and non-finite controls are exact no-ops and finite inpu
   assert.deepEqual(moved(null, 1, ...point), point);
   assert.deepEqual(moved(full, 3, ...point), moved(full, 1, ...point));
   close(moved(full, -1, 190, full.hipY)[0] - 190, -(moved(full, 1, 190, full.hipY)[0] - 190));
+});
+
+test('stance needs two visible feet with continuing shins or a separate footwear layer', () => {
+  assert.deepEqual(supported.stance, { left: 158, right: 222, groundedClothingY: 536.7 });
+  assert.deepEqual(locate([shirt, paintedLower('shoes', [[18, 54]]), paintedLower('shoes', [[82, 118]])]).stance,
+    { left: 158, right: 222, groundedClothingY: null });
+  assert.equal(locate([shirt, { ...paired, y: 406 }]).stance, null); // touches the crop
+  assert.equal(locate([shirt, paintedLower('legs', [[18, 54]])]).stance, null); // one foot
+  assert.equal(locate([shirt, paintedLower('bottomwear', [[18, 54], [82, 118]], 19)]).stance, null);
+  assert.equal(locate([shirt, { ...paired, bn: 'skirt' }]).stance, null);
+  assert.equal(full.stance, null); // only bounding boxes
+});
+
+test('a weight transfer straightens the loaded leg and lets the other knee come inward', () => {
+  const { left, right } = supported.stance;
+  const kneeY = (supported.hipY + supported.supportY) * .5;
+  for (const weight of [.25, .5, 1]) {
+    const freeKnee = moved(supported, weight, left, kneeY)[0] - left;
+    const bearingKnee = moved(supported, weight, right, kneeY)[0] - right;
+    assert.ok(freeKnee > bearingKnee && bearingKnee > 0 && freeKnee < supported.travel * 1.2);
+    close(moved(supported, -weight, right, kneeY)[0] - right, -freeKnee);
+    assert.ok(moved(supported, weight, left, supported.hipY)[1] > moved(supported, weight, right, supported.hipY)[1]);
+    close(moved(supported, -weight, right, supported.hipY)[1], moved(supported, weight, left, supported.hipY)[1]);
+  }
+  assert.deepEqual(moved(supported, 0, left, kneeY), [left, Math.fround(kneeY)]);
+});
+
+test('camera rotation and breath taper down each shin and leave both soles pinned', () => {
+  const base = Float32Array.from([130, 284, 158, 445, 158, 570, 222, 580]);
+  const cameraPose = base.map((v, i) => v + (i % 2 ? -4 : 9));
+  const grounded = cameraPose.slice();
+  groundStandingLegs(grounded, base, supported, paired);
+  assert.deepEqual(grounded.slice(0, 2), cameraPose.slice(0, 2));
+  assert.ok(grounded[2] > base[2] && grounded[2] < cameraPose[2]);
+  assert.deepEqual(grounded.slice(4), base.slice(4));
+  for (const amount of [-1, 0, 1]) {
+    const shifted = grounded.slice();
+    applyWeightShift(shifted, supported, amount);
+    assert.deepEqual(shifted.slice(4), base.slice(4));
+  }
+  const dress = paintedLower('bottomwear', [[18, 118]]);
+  const withDress = locate([shirt, dress, { ...paired, bn: 'shoes' }]);
+  assert.equal(withDress.stance.groundedClothingY, null);
+  for (const [support, layer] of [[supported, skirt], [supported, { ...skirt, bn: 'bottomwear' }],
+    [withDress, dress], [locate([shirt]), paired]]) {
+    const output = cameraPose.slice();
+    groundStandingLegs(output, base, support, layer);
+    assert.deepEqual(output, cameraPose);
+  }
 });

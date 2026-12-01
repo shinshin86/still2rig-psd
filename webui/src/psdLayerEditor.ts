@@ -26,6 +26,8 @@ export interface ReorderedPsdResult {
 
 const LAYER_LABELS: Record<string, string> = {
   'back hair': '後ろ髪',
+  legwear: '脚・靴下',
+  footwear: '靴',
   bottomwear: '下半身・下の服',
   handwear: '腕・手',
   topwear: '上半身・服',

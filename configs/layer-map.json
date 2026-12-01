@@ -3,6 +3,8 @@
   "description": "Back-to-front PSD order for the Anime2.5-compatible contract.",
   "layers": [
     { "source": "back hair.png", "target": "back hair", "required": false },
+    { "source": "legwear.png", "target": "legwear", "required": false },
+    { "source": "footwear.png", "target": "footwear", "required": false },
     { "source": "bottomwear.png", "target": "bottomwear", "required": false },
     { "source": "handwear.png", "target": "handwear", "required": false },
     { "source": "topwear.png", "target": "topwear", "required": false },

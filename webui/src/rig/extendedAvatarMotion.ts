@@ -17,7 +17,7 @@ export class ExtendedAvatarMotion {
   readonly lookTarget = createLookTargetController();
   private conversation = createConversationState();
   private detail = createDetailState();
-  secondary = { cloth: 0, hem: 0, cuff: 0, ornament: 0, chest: 0 };
+  secondary = { cloth: 0, hem: 0, ornament: 0, chest: 0 };
 
   resetConversation() {
     this.conversation = createConversationState();
@@ -80,7 +80,7 @@ export class ExtendedAvatarMotion {
       return;
     }
     this.secondary = sampleDetailMotion(this.detail, dt, params.angleX, params.angleZ, params.body + .28 * params.weightShift,
-      params.angleY, params.breath, drive, breeze, params.detailClothLag, params.armPos - params.armY * .75);
+      params.angleY, params.breath, drive, breeze, params.detailClothLag);
     if (!movingChest) this.secondary.chest = 0;
   }
 
@@ -92,6 +92,6 @@ export class ExtendedAvatarMotion {
   restore(state: { conversationState?: ConversationState; detailState?: DetailState; lookTargetState?: LookTargetState }) {
     this.lookTarget.restore(state.lookTargetState);
     this.conversation = state.conversationState ? { ...state.conversationState } : createConversationState();
-    this.detail = state.detailState?.hem && state.detailState.cuff ? structuredClone(state.detailState) : createDetailState();
+    this.detail = state.detailState?.hem ? structuredClone(state.detailState) : createDetailState();
   }
 }

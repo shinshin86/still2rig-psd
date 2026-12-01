@@ -371,7 +371,7 @@ const tuningKeys: Record<TuningInputId, keyof UiMotionTuning> = {
 };
 
 const PARAMETER_GROUP_LABELS: Record<PsdMotionParameterGroup, string> = {
-  pose: '腰と腕のポーズ',
+  pose: '重心',
   face: '姿勢・上半身',
   eyes: '目・眉',
   mouth: '口',
@@ -569,7 +569,6 @@ function createAdvancedParameterControls(): void {
   const definitions = PSD_MOTION_PARAMETER_DEFINITIONS.filter(
     (definition) => !BASIC_PARAMETER_KEYS.has(definition.key) && !definition.hidden,
   );
-  requireElement<HTMLElement>('#advanced-count').textContent = `${definitions.length}項目`;
   for (const group of ['pose', 'detail', 'face', 'eyes', 'mouth', 'physics'] as const) {
     const groupDefinitions = definitions.filter((definition) => definition.group === group);
     const details = document.createElement('details');
@@ -584,13 +583,13 @@ function createAdvancedParameterControls(): void {
     label.textContent = PARAMETER_GROUP_LABELS[group];
     const count = document.createElement('span');
     count.className = 'parameter-count';
-    count.textContent = `${groupDefinitions.length}項目`;
     summary.append(label, count);
     const grid = document.createElement('div');
     grid.className = 'parameter-grid';
     for (const definition of groupDefinitions) {
       const item = document.createElement('label');
       item.className = 'advanced-item';
+      if (definition.key === 'armY' || definition.key === 'armPos') item.dataset.originalOnly = '';
       const heading = document.createElement('span');
       heading.className = 'field-head';
       const name = document.createElement('span');
@@ -641,6 +640,7 @@ function createAdvancedParameterControls(): void {
     details.append(summary, grid);
     advancedParameterGroups.append(details);
   }
+  syncRuntimeControls('original');
 }
 
 function clampValue(value: number, min: number, max: number): number {
@@ -1505,6 +1505,16 @@ function syncRuntimeControls(kind: AvatarRuntimeKind): void {
   for (const element of document.querySelectorAll<HTMLElement>('[data-extended-only]')) {
     element.hidden = kind !== 'extended';
   }
+  for (const element of advancedParameterGroups.querySelectorAll<HTMLElement>('[data-original-only]')) {
+    element.hidden = kind !== 'original';
+  }
+  let total = 0;
+  for (const group of advancedParameterGroups.querySelectorAll<HTMLElement>('.parameter-group')) {
+    const count = group.querySelectorAll('.advanced-item:not([hidden])').length;
+    group.querySelector('.parameter-count')!.textContent = `${count}項目`;
+    if (!group.hidden) total += count;
+  }
+  requireElement<HTMLElement>('#advanced-count').textContent = `${total}項目`;
 }
 
 function selectRuntime(kind: AvatarRuntimeKind): void {
@@ -2105,11 +2115,10 @@ function setCameraConflicts(active: boolean): void {
   const hasHangingHeadwear = avatar?.hasHangingHeadwear() ?? false;
   for (const [name, control] of advancedControls) {
     if (control.definition.group === 'pose') {
-      const arm = name === 'armSpreadLeft' ? 'left' : name === 'armSpreadRight' ? 'right' : null;
-      const available = arm ? avatar?.hasArmSpread(arm) : avatar?.hasWeightShift();
+      const available = avatar?.hasWeightShift();
       control.range.disabled = control.number.disabled = !available;
       control.unavailable.hidden = Boolean(available);
-      control.unavailable.textContent = arm ? 'この腕は、肩から動かせる形で服と分かれていません。' : 'このPSDでは重心を移せる範囲の胴体が見つかりませんでした。';
+      control.unavailable.textContent = 'このPSDでは重心を移せる範囲の胴体が見つかりませんでした。';
       continue;
     }
     const part = name === 'eyeSurprised' ? 'eyes_surprised' : name === 'eyeShy' ? 'eyes_shy' : name === 'eyeFlustered' ? 'eyes_flustered' : name === 'eyeHalf' ? 'eyes_half' : name === 'eyeSad' ? 'eyes_sad' : name === 'eyeAngry' ? 'eyes_angry' : name === 'mouthFrown' ? 'mouth_frown' : name.startsWith('eyeSmile') ? 'eye_smile' : name === 'blush' || name === 'tears' || name === 'sweat' ? name : name === 'angerMark' ? 'anger_mark' : name === 'mouthLaugh' ? 'mouth_laugh' : name === 'mouthRound' ? 'mouth_round' : null;

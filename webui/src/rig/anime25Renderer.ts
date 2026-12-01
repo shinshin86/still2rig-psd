@@ -6,8 +6,7 @@ import { advanceHairFollower, createHairFollower, type HairFollower } from './ha
 import { findHangingHeadwear, type Pendant } from './hangingHeadwear.mjs';
 import { createGarmentWeightField } from './garmentWeights.mjs';
 import { distanceToPaint } from './garmentContact';
-import { armPose, findArmJoints, isArmLayer, type ArmSide } from './armSpread.mjs';
-import { applyWeightShift, locateWeightShift } from './weightShift.mjs';
+import { applyWeightShift, groundStandingLegs, locateWeightShift } from './weightShift.mjs';
 import { detailPart, type DetailPart } from './detailMotion';
 import { createMouthController, mouthContour, mouthRestWeight, type MouthContour, type MouthFrame, type MouthSelection } from './mouthExpression.mjs';
 import { updateHairMotionInput, limitHairMotion, type HairMotionInput, type HairMotionLimitState } from './hairMotionLimit.mjs';
@@ -85,7 +84,6 @@ interface StrandSpring {
 }
 
 interface RenderLayer extends Anime25RigLayer {
-  armArtwork: boolean;
   fabric?: { freedom: Float32Array; reach: number; cellDiagonal: number };
   pendantVertices?: (Pendant | undefined)[];
   detailPart: DetailPart;
@@ -142,7 +140,6 @@ interface AnimationState extends Partial<ReturnType<ExtendedAvatarMotion['snapsh
 export interface Anime25RigAvatar {
   readonly runtimeKind: AvatarRuntimeKind;
   hasHangingHeadwear: () => boolean;
-  hasArmSpread: (side: ArmSide) => boolean;
   hasWeightShift: () => boolean;
   setFaceInspectionCapture: (enabled: boolean) => void;
   getFaceInspectionFrame: () => { width: number; height: number; data: Uint8ClampedArray } | null;
@@ -232,9 +229,7 @@ export function resolveBasePsdMotionParameters(
   motionEnabled: boolean,
 ): PsdMotionParameters {
   if (!motionEnabled) {
-    const values = { ...DEFAULT_PSD_MOTION_PARAMETERS,
-      weightShift: profile.parameters.weightShift,
-      armSpreadLeft: profile.parameters.armSpreadLeft, armSpreadRight: profile.parameters.armSpreadRight };
+    const values = { ...DEFAULT_PSD_MOTION_PARAMETERS, weightShift: profile.parameters.weightShift };
     for (const name of expressionParameterNames) {
       const key = name as keyof PsdMotionParameters;
       values[key] = profile.parameters[key];
@@ -436,7 +431,6 @@ function createRenderLayer(
   const layer = { ...rigLayer } as RenderLayer;
   layer.group = layer.group || 'body';
   layer.bn = baseRigName(layer.name);
-  layer.armArtwork = Boolean(motion) && isArmLayer(layer.name);
   layer.detailPart = motion ? detailPart(layer.bn) : 'other';
 
   const cell = (layer.phys ? 30 : 42) * Math.max(0.6, canvasWidth / 768);
@@ -512,7 +506,7 @@ function createRenderLayer(
   }
   if (part !== 'other' && part !== 'hair') {
     // Cache attachment weights in neutral model space so they stay glued to
-    // the artwork when arm and breath controls move the vertices.
+    // the artwork as the body turns or breathes.
     const weights = new Float32Array(vertexCount * 4);
     const fw = Math.max(1, anchors.face.x1 - anchors.face.x0);
     const fh = Math.max(1, anchors.face.y1 - anchors.face.y0);
@@ -735,7 +729,6 @@ function createRenderer(
     .filter((layer): layer is RenderLayer => Boolean(layer));
   const weightSupport = motion ? locateWeightShift(layers, anchors, canvasWidth, canvasHeight) : null;
   const headwearMeshes = motion ? prepareExtendedMeshes(layers, gl, anchors, canvasWidth, canvasHeight, motion) : [];
-  const arms = motion ? findArmJoints(layers, anchors, rig.canvas) : null;
   const mouthContours: Record<string, MouthContour> = {};
   for (const layer of layers) if (layer.bn.startsWith('mouth_')) {
     const contour = mouthContour(layer,true,layer.bn==='mouth_close');
@@ -938,17 +931,10 @@ function createRenderer(
     const centerY = layer.y + layer.h / 2;
     const pendantAngle = layer.pendantVertices && secondary ? secondary.ornament * detail * params.detailAccessory * .34 : 0;
     const pendantSin = Math.sin(pendantAngle), pendantCosDelta = Math.cos(pendantAngle) - 1;
-    const leftArm = layer.armArtwork && arms ? armPose(arms.left, params.armSpreadLeft) : null;
-    const rightArm = layer.armArtwork && arms ? armPose(arms.right, params.armSpreadRight) : null;
 
     for (let index = 0; index < base.length; index += 2) {
       let x = base[index];
       let y = base[index + 1];
-      const arm = x >= neckPivot.cx ? leftArm : rightArm;
-      if (arm) {
-        arm(x, y, output, index);
-        x = output[index]; y = output[index + 1];
-      }
       const vertex = index >> 1;
       layer.inkVisibility[vertex] = 1;
       layer.lidShade[vertex] = 0;
@@ -1207,7 +1193,7 @@ function createRenderer(
         y += bounce.dy * params.bust * Math.exp(-gx * gx - gy * gy);
       }
 
-      if (layer.bn === 'handwear' || (detail > 0 && layer.bn === 'sleeve')) {
+      if (!motion && layer.bn === 'handwear') {
         const weight = smooth(((y - layer.y) / layer.h) * 1.15);
         y -= params.armY * 30 * faceScale * weight;
         y += params.armPos * 40 * faceScale;
@@ -1280,7 +1266,7 @@ function createRenderer(
             const reach = layer.fabric.reach * free * detail * (part === 'skirt' ? params.detailSkirt : params.detailCloth);
             const sway = part === 'skirt' ? secondary.hem : secondary.cloth;
             x += reach * sway;
-            y += reach * (sway * side * .13 - sway * sway * .15 + (layer.bn === 'sleeve' ? secondary.cuff : 0));
+            y += reach * (sway * side * .13 - sway * sway * .15);
           }
           if (part === 'earring' || part === 'tie') {
             const lag = part === 'earring' ? secondary.ornament : secondary.cloth;
@@ -1567,6 +1553,7 @@ function createRenderer(
         continue;
       }
       deform(layer, params);
+      if (weightSupport?.stance) groundStandingLegs(layer.cur, layer.base, weightSupport, layer);
       if (weightSupport && params.weightShift) applyWeightShift(layer.cur, weightSupport, params.weightShift);
       const sampledMouth=Boolean(mouthFramebuffer&&layer.bn.startsWith('mouth_'));
       if(sampledMouth) {
@@ -1654,7 +1641,6 @@ function createRenderer(
     runtimeKind: motion ? 'extended' : 'original',
     hasWeightShift: () => weightSupport !== null,
     hasHangingHeadwear: () => headwearMeshes.length > 0,
-    hasArmSpread: side => Boolean(arms?.[side]),
     setFaceInspectionCapture(enabled) {
       if (enabled && !faceInspection) {
         const texture = gl.createTexture(), framebuffer = gl.createFramebuffer();
