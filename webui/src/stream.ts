@@ -1,5 +1,6 @@
-import { detectAnime25RigFromBuffer } from './rig/anime25Rig';
-import { createAnime25RigAvatar, type Anime25RigAvatar } from './rig/anime25Renderer';
+import { detectAnime25RigFromBuffer, type Anime25RigResult } from './rig/anime25Rig';
+import type { Anime25RigAvatar } from './rig/anime25Renderer';
+import { createAvatarRuntime, type AvatarRuntimeKind } from './rig/avatarRuntime';
 import { createDefaultPsdMotionProfile } from './psdMotionProfile';
 import { inspectEditablePsd } from './psdLayerEditor';
 import { parseLayerOrder, parseLiveState, type LiveSettings, type LiveState } from './live/protocol.mjs';
@@ -7,6 +8,7 @@ import { parseLayerOrder, parseLiveState, type LiveSettings, type LiveState } fr
 let canvas = document.querySelector<HTMLCanvasElement>('#avatar')!;
 const error = document.querySelector<HTMLElement>('#error')!;
 const query = new URLSearchParams(location.search);
+let requestedRuntime: AvatarRuntimeKind = query.get('runtime') === 'extended' ? 'extended' : 'original';
 const psd = query.get('psd') ?? '';
 const background = query.get('bg') ?? 'transparent';
 const backgroundColor = background === 'green' ? '#00ff00' : background === 'blue' ? '#0000ff' : /^#[a-f\d]{6}$/i.test(background) ? background : 'transparent';
@@ -19,9 +21,11 @@ let frame = 0;
 let active = false;
 let currentWeight = 0;
 let voiceMouth: number | null = null;
+let lookTarget: { x: number; y: number } | null = null;
 let ready = false;
 let failure: string | null = null;
 let originalBuffer: ArrayBuffer;
+let activeRig: Anime25RigResult | null = null;
 let originalOrder: string[] = [];
 let layerOrder: string[] | null = null;
 let requestedOrder: string[] | null = null;
@@ -33,22 +37,28 @@ async function rebuild() {
   if (rebuilding || closed) return;
   rebuilding = true;
   try {
-    while (!closed && signature(requestedOrder) !== signature(layerOrder)) {
+    while (!closed && avatar && activeRig && (avatar.runtimeKind !== requestedRuntime || signature(requestedOrder) !== signature(layerOrder))) {
       const order = requestedOrder;
-      const detection = await detectAnime25RigFromBuffer(originalBuffer, order);
-      if (closed) return;
-      if (signature(order) !== signature(requestedOrder)) continue;
-      if (!detection.usable || !detection.rig) return;
+      let rig: Anime25RigResult = activeRig;
+      if (signature(order) !== signature(layerOrder)) {
+        const detection = await detectAnime25RigFromBuffer(originalBuffer, order);
+        if (closed) return;
+        if (signature(order) !== signature(requestedOrder)) continue;
+        if (!detection.usable || !detection.rig) return;
+        rig = detection.rig;
+      }
       const nextCanvas = canvas.cloneNode(false) as HTMLCanvasElement;
-      const next = createAnime25RigAvatar(nextCanvas, detection.rig);
+      const next = createAvatarRuntime(requestedRuntime, nextCanvas, rig);
       const previous = avatar!;
       next.setViewTransform(0, 0, 0.9);
       applySettings(latest?.settings, !active, next);
       next.setTrackingInput(currentWeight > 0.005 ? latest?.input ?? null : null, currentWeight);
       next.setVoiceMouth(voiceMouth);
       next.setAnimationState(previous.getAnimationState());
+      next.setLookTarget(active ? latest?.lookTarget ?? null : null);
       canvas.replaceWith(nextCanvas); canvas = nextCanvas; avatar = next;
       previous.dispose();
+      activeRig = rig;
       layerOrder = order;
     }
   } finally { rebuilding = false; }
@@ -61,13 +71,15 @@ function receiveOrder(value: unknown) {
 }
 
 declare global {
-  interface Window { streamQa: { state: () => { ready: boolean; active: boolean; weight: number; voiceMouth: number | null; settings: LiveSettings | null; error: string | null; layerOrder: string[] | null } }; }
+  interface Window { streamQa: { state: () => { ready: boolean; runtimeKind: AvatarRuntimeKind | null; active: boolean; weight: number; voiceMouth: number | null; lookTarget: LiveState['lookTarget']; settings: LiveSettings | null; error: string | null; layerOrder: string[] | null } }; }
 }
-window.streamQa = { state: () => ({ ready, active, weight: currentWeight, voiceMouth, settings: latest?.settings ?? null, error: failure, layerOrder: layerOrder ? [...layerOrder] : null }) };
+window.streamQa = { state: () => ({ ready, runtimeKind: avatar?.runtimeKind ?? null, active, weight: currentWeight, voiceMouth, lookTarget, settings: latest?.settings ?? null, error: failure, layerOrder: layerOrder ? [...layerOrder] : null }) };
 
 function applySettings(settings: LiveSettings | undefined, waiting: boolean, target = avatar) {
   if (!target) return;
   const profile = createDefaultPsdMotionProfile();
+  profile.runtimeKind = target.runtimeKind;
+  profile.parameters.detailMotion = target.runtimeKind === 'extended' ? 1 : 0;
   Object.assign(profile.parameters, settings?.parameters, settings ? { eyeOpenL: settings.eyeOpen, eyeOpenR: settings.eyeOpen, mouthOpen: 0 } : {});
   profile.automation = {
     idle: waiting || settings?.mode === 'idle-physics', randomMotion: false,
@@ -86,6 +98,8 @@ function sample() {
   if (applied !== key) { applySettings(latest?.settings, !active); applied = key; }
   currentWeight = latest ? latest.weight * Math.exp(-Math.max(0, age - 1000) / 180) : 0;
   avatar?.setTrackingInput(currentWeight > 0.005 ? latest!.input : null, currentWeight);
+  lookTarget = active ? latest?.lookTarget ?? null : null;
+  avatar?.setLookTarget(lookTarget);
   const voice = latest?.voiceMouth;
   const decay = Math.exp(-Math.max(0, age - 1000) / 180);
   voiceMouth = voice == null ? null : voice * decay;
@@ -103,7 +117,8 @@ async function run() {
     originalOrder = inspectEditablePsd(originalBuffer).layers.map(layer => layer.id);
     const detection = await detectAnime25RigFromBuffer(originalBuffer);
     if (!detection.usable || !detection.rig) throw new Error();
-    avatar = createAnime25RigAvatar(canvas, detection.rig);
+    avatar = createAvatarRuntime(requestedRuntime, canvas, detection.rig);
+    activeRig = detection.rig;
     avatar.setViewTransform(0, 0, 0.9);
     const resize = () => {
       const ratios = [innerWidth / canvas.width, innerHeight / canvas.height];
@@ -121,6 +136,7 @@ async function run() {
         const { at, ...state } = raw;
         if (!Number.isFinite(at) || state.psd !== psd) return;
         latest = { ...parseLiveState(state), at };
+        requestedRuntime = latest.settings.runtimeKind;
         receiveOrder(latest.layerOrder);
       } catch { /* Ignore malformed events and retain the most recent verified pose. */ }
     };

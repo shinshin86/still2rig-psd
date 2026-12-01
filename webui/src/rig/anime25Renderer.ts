@@ -1,5 +1,13 @@
-import { createMouthController, mouthContour, mouthRestWeight, type MouthContour, type MouthFrame, type MouthSelection } from './mouthExpression.mjs';
 import { expressionParameterNames } from '../../../src/expressionPresets.mjs';
+import type { AvatarRuntimeKind } from './avatarRuntime';
+import type { LookTarget } from './lookTarget.mjs';
+import { ExtendedAvatarMotion } from './extendedAvatarMotion';
+import { advanceHairFollower, createHairFollower, type HairFollower } from './hairFollowThrough';
+import { findHangingHeadwear, type Pendant } from './hangingHeadwear.mjs';
+import { createGarmentWeightField } from './garmentWeights.mjs';
+import { distanceToPaint } from './garmentContact';
+import { detailPart, type DetailPart } from './detailMotion';
+import { createMouthController, mouthContour, mouthRestWeight, type MouthContour, type MouthFrame, type MouthSelection } from './mouthExpression.mjs';
 import { updateHairMotionInput, limitHairMotion, type HairMotionInput, type HairMotionLimitState } from './hairMotionLimit.mjs';
 import { drawnEyeFeatures, morphDrawnEye, drawnBlinkOpacity, type DrawnEyeFeatures } from './drawnEye.mjs';
 import { drawnEyeDefinitions, type DrawnEye, createEyeDrawingSlot, eyeDrawingAlpha, eyeSlotParameters, type EyeDrawing, type EyeDrawingFrame, type EyeDrawingSnapshot } from './eyeDrawing.mjs';
@@ -70,10 +78,15 @@ interface SpringAxis {
 interface StrandSpring {
   stiff: SpringAxis;
   soft: SpringAxis;
+  follower?: HairFollower;
   phase: number;
 }
 
 interface RenderLayer extends Anime25RigLayer {
+  fabric?: { freedom: Float32Array; reach: number; cellDiagonal: number };
+  pendantVertices?: (Pendant | undefined)[];
+  detailPart: DetailPart;
+  secondaryWeights?: Float32Array;
   hairLimitReference?: boolean;
   hairLimitState?: HairMotionLimitState;
   x: number;
@@ -113,7 +126,7 @@ interface MotionParams extends PsdMotionParameters {
   breathHead: number;
 }
 
-interface AnimationState {
+interface AnimationState extends Partial<ReturnType<ExtendedAvatarMotion['snapshot']>> {
   eyeSlots?: Record<'L'|'R', EyeDrawingSnapshot>;
   eyeDrawings?: Record<'L' | 'R', EyeDrawing>;
   mouthSelection?: MouthSelection;
@@ -124,12 +137,15 @@ interface AnimationState {
 }
 
 export interface Anime25RigAvatar {
+  readonly runtimeKind: AvatarRuntimeKind;
+  hasHangingHeadwear: () => boolean;
   setFaceInspectionCapture: (enabled: boolean) => void;
   getFaceInspectionFrame: () => { width: number; height: number; data: Uint8ClampedArray } | null;
   setEyeExpressionTarget: (values: Partial<PsdMotionParameters> | null) => void;
   getDrawingState: () => { eyes: Record<'L'|'R', EyeDrawingFrame & { drawing: EyeDrawing; open: number }>; layers: { name: string; side: string; drawing: string; alpha: number }[] };
   setVoiceMouth: (value: number | null) => void;
   getMouthState: () => MouthFrame & { visibleDrawings: number };
+  setLookTarget: (target: LookTarget | null) => void;
   setTrackingInput: (input: Partial<TrackingInput> | null, weight: number) => void;
   setMouthOpen: (value: number) => void;
   setEyeOpen: (value: number | null) => void;
@@ -229,32 +245,40 @@ export function resolveBasePsdMotionParameters(
 
 function compileShader(
   gl: WebGLRenderingContext,
+  program: WebGLProgram,
   type: number,
   source: string,
-): WebGLShader {
+): void {
   const shader = gl.createShader(type);
   if (!shader) throw new Error('Failed to create WebGL shader.');
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    throw new Error(gl.getShaderInfoLog(shader) || 'WebGL shader error.');
+  try {
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      throw new Error(gl.getShaderInfoLog(shader) || 'WebGL shader error.');
+    }
+    gl.attachShader(program, shader);
+  } finally {
+    // Attached shaders remain available to the linker until the program is deleted.
+    gl.deleteShader(shader);
   }
-  return shader;
 }
 
 function createProgram(gl: WebGLRenderingContext): WebGLProgram {
   const program = gl.createProgram();
   if (!program) throw new Error('Failed to create WebGL program.');
-  gl.attachShader(program, compileShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER));
-  gl.attachShader(
-    program,
-    compileShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER),
-  );
-  gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    throw new Error(gl.getProgramInfoLog(program) || 'WebGL link error.');
+  try {
+    compileShader(gl, program, gl.VERTEX_SHADER, VERTEX_SHADER);
+    compileShader(gl, program, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error(gl.getProgramInfoLog(program) || 'WebGL link error.');
+    }
+    return program;
+  } catch (error) {
+    gl.deleteProgram(program);
+    throw error;
   }
-  return program;
 }
 
 function createBuffer(gl: WebGLRenderingContext): WebGLBuffer {
@@ -394,22 +418,30 @@ function createRenderLayer(
   gl: WebGLRenderingContext,
   rigLayer: Anime25RigLayer,
   canvasWidth: number,
+  canvasHeight: number,
   anchors: RigAnchors,
+  motion: ExtendedAvatarMotion | null,
+  pendants?: Pendant[],
+  sharedTexture?: WebGLTexture,
 ): RenderLayer | null {
   if (!hasRenderableGeometry(rigLayer)) return null;
 
   const layer = { ...rigLayer } as RenderLayer;
   layer.group = layer.group || 'body';
   layer.bn = baseRigName(layer.name);
+  layer.detailPart = motion ? detailPart(layer.bn) : 'other';
 
   const cell = (layer.phys ? 30 : 42) * Math.max(0.6, canvasWidth / 768);
   const eyeGrid = layer.fade === 'eyeOpen' || layer.fade === 'eyeClose' || layer.fade === 'eyeSmile' || layer.bn === 'eyebrow' || layer.fade === 'tears' ? 40 :
     layer.bn.startsWith('mouth_') ? 40 : 2;
-  const nx = Math.max(eyeGrid, Math.round(layer.w / cell));
-  const ny = Math.max(eyeGrid, Math.round(layer.h / cell));
+  const minWidth = pendants?.reduce((min, shape) => Math.min(min, shape.right - shape.left), Infinity) ?? Infinity;
+  const minHeight = pendants?.reduce((min, shape) => Math.min(min, shape.bottom - shape.top), Infinity) ?? Infinity;
+  const nx = Math.max(eyeGrid, Math.round(layer.w / cell), Math.min(128, Math.ceil(3 * layer.img.width / minWidth)));
+  const ny = Math.max(eyeGrid, Math.round(layer.h / cell), Math.min(128, Math.ceil(18 * layer.img.height / minHeight)));
   const vertexCount = (nx + 1) * (ny + 1);
   const base = new Float32Array(vertexCount * 2);
   const uv = new Float32Array(vertexCount * 2);
+  if (pendants) layer.pendantVertices = new Array(vertexCount);
   const lipContour = layer.bn.startsWith('mouth_') ? mouthContour(layer,layer.bn!=='mouth_close') : null;
   let offset = 0;
 
@@ -419,6 +451,19 @@ function createRenderLayer(
       base[offset + 1] = layer.y + (layer.h * j) / ny;
       uv[offset] = i / nx;
       uv[offset + 1] = j / ny;
+      if (pendants && layer.pendantVertices) {
+        const x = i / nx * layer.img.width, y = j / ny * layer.img.height;
+        // Include the outer interpolation cell at each edge of the artwork.
+        let nearest = Infinity;
+        for (const shape of pendants) {
+          const dx = Math.max(shape.left - x, x - shape.right, 0) / (layer.img.width / nx);
+          const dy = Math.max(shape.top - y, y - shape.bottom, 0) / (layer.img.height / ny);
+          if (dx <= 1 && dy <= 1 && dx * dx + dy * dy < nearest) {
+            nearest = dx * dx + dy * dy;
+            layer.pendantVertices[offset / 2] = shape;
+          }
+        }
+      }
       if (lipContour) {
         const column = (lipContour.top.length-1)*i/nx;
         const lo=Math.floor(column),hi=Math.min(lo+1,lipContour.top.length-1),t=column-lo;
@@ -446,6 +491,34 @@ function createRenderLayer(
 
   const typedIndices = new Uint16Array(indices);
   layer.base = base;
+  const part = layer.detailPart;
+  if (motion && (part === 'shirt' || part === 'skirt' || layer.bn === 'sleeve')) {
+    const kind = layer.bn === 'sleeve' ? 'sleeve' : part === 'skirt' ? 'skirt' : 'shirt';
+    const field = createGarmentWeightField(kind, layer, anchors, canvasWidth, canvasHeight);
+    const freedom = new Float32Array(vertexCount);
+    for (let i = 0; i < vertexCount; i++) freedom[i] = field.sample(base[i * 2], base[i * 2 + 1]);
+    const faceHeight = anchors.face.y1 - anchors.face.y0;
+    // A barely visible waist or cuff has less room to travel than a full garment.
+    const reach = Math.min(layer.h * .19, faceHeight * (kind === 'skirt' ? .19 : .105));
+    layer.fabric = { freedom, reach, cellDiagonal: Math.hypot(layer.w / nx, layer.h / ny) };
+  }
+  if (part !== 'other' && part !== 'hair') {
+    // Cache attachment weights in neutral model space so they stay glued to
+    // the artwork when arm and breath controls move the vertices.
+    const weights = new Float32Array(vertexCount * 4);
+    const fw = Math.max(1, anchors.face.x1 - anchors.face.x0);
+    const fh = Math.max(1, anchors.face.y1 - anchors.face.y0);
+    for (let i = 0; i < vertexCount; i++) {
+      const x = (base[i * 2] - anchors.neckPivot.cx) / fw;
+      const y = (base[i * 2 + 1] - anchors.neckBottom) / fh;
+      const length = clamp((base[i * 2 + 1] - layer.y) / Math.max(1, layer.h), 0, 1);
+      weights[i * 4] = Math.exp(-((y - .20) ** 2) / .22) * smooth(Math.abs(x) / .55);
+      weights[i * 4 + 1] = Math.exp(-((y - .63) ** 2) / .16 - x * x / .75);
+      weights[i * 4 + 2] = length;
+      weights[i * 4 + 3] = clamp(x, -1, 1);
+    }
+    layer.secondaryWeights = weights;
+  }
   layer.cur = new Float32Array(base);
   layer.inkVisibility = new Float32Array(vertexCount).fill(1);
   layer.lidShade = new Float32Array(vertexCount);
@@ -469,6 +542,7 @@ function createRenderLayer(
     layer.spr = strands.map((_, index) => ({
       stiff: { x: 0, v: 0, dx: 0 },
       soft: { x: 0, v: 0, dx: 0 },
+      ...(motion ? { follower: createHairFollower() } : {}),
       phase: index * 1.37 + layer.z,
     }));
 
@@ -533,7 +607,7 @@ function createRenderLayer(
     gl.STATIC_DRAW,
   );
 
-  layer.tex = createTexture(
+  layer.tex = sharedTexture ?? createTexture(
     gl,
     new ImageData(
       new Uint8ClampedArray(layer.img.data),
@@ -545,9 +619,59 @@ function createRenderLayer(
   return layer;
 }
 
-export function createAnime25RigAvatar(
+function prepareExtendedMeshes(layers: RenderLayer[], gl: WebGLRenderingContext, anchors: RigAnchors,
+  canvasWidth: number, canvasHeight: number, motion: ExtendedAvatarMotion) {
+  const distances = new Map<RenderLayer, ReturnType<typeof distanceToPaint>>();
+  const maxCell = layers.reduce((m, l) => Math.max(m, l.fabric?.cellDiagonal ?? 0), 0);
+  for (const garment of layers) {
+    if (!garment.fabric) continue;
+    const { freedom, cellDiagonal } = garment.fabric;
+    for (const neighbor of layers) {
+      const touchesShirt = garment.bn === 'topwear' &&
+        (neighbor.bn === 'handwear' || neighbor.bn === 'bottomwear' || neighbor.bn === 'skirt');
+      const touchesWaist = garment.detailPart === 'skirt' && neighbor.bn === 'topwear';
+      const touchesWrist = garment.bn === 'sleeve' && neighbor.bn === 'handwear';
+      if (!touchesShirt && !touchesWaist && !touchesWrist) continue;
+      let distance = distances.get(neighbor);
+      if (!distance) {
+        distance = distanceToPaint(neighbor, 2 * maxCell);
+        distances.set(neighbor, distance);
+      }
+      for (let i = 0; i < freedom.length; i++) {
+        const x = garment.base[2 * i], y = garment.base[2 * i + 1];
+        if (touchesWaist && y > garment.y + garment.h * .60) continue;
+        // Pin all corners of a cell crossing this joint, including transparent
+        // corners that still interpolate painted fragments of the same triangle.
+        const clearance = smooth((distance(x, y) - cellDiagonal) / Math.max(1, cellDiagonal * .65));
+        // A loose cuff can slide a little over the wrist inside it.
+        freedom[i] *= touchesWrist ? .62 + .38 * clearance : clearance;
+      }
+    }
+  }
+  const headwearMeshes: { index: number; original: RenderLayer; articulated: RenderLayer }[] = [];
+  for (const [index, original] of layers.entries()) {
+    if (original.bn !== 'headwear') continue;
+    const facePixels = (anchors.face.y1 - anchors.face.y0) * original.img.height / original.h;
+    const pendants = findHangingHeadwear(original.img, facePixels);
+    if (!pendants.length) continue;
+    const articulated = createRenderLayer(gl, original, canvasWidth, canvasHeight, anchors, motion, pendants, original.tex);
+    if (articulated) headwearMeshes.push({ index, original, articulated });
+  }
+  return headwearMeshes;
+}
+
+export function createOriginalAnime25RigAvatar(canvas: HTMLCanvasElement, rig: Anime25RigResult): Anime25RigAvatar {
+  return createRenderer(canvas, rig, null);
+}
+
+export function createAnime25RigAvatar(canvas: HTMLCanvasElement, rig: Anime25RigResult): Anime25RigAvatar {
+  return createRenderer(canvas, rig, new ExtendedAvatarMotion());
+}
+
+function createRenderer(
   canvas: HTMLCanvasElement,
   rig: Anime25RigResult,
+  motion: ExtendedAvatarMotion | null,
 ): Anime25RigAvatar {
   const context = canvas.getContext('webgl', {
     alpha: true,
@@ -599,8 +723,9 @@ export function createAnime25RigAvatar(
     ry: (anchors.face.y1 - anchors.face.y0) * 0.45,
   };
   const layers = rig.layers
-    .map((layer) => createRenderLayer(gl, layer, canvasWidth, anchors))
+    .map((layer) => createRenderLayer(gl, layer, canvasWidth, canvasHeight, anchors, motion))
     .filter((layer): layer is RenderLayer => Boolean(layer));
+  const headwearMeshes = motion ? prepareExtendedMeshes(layers, gl, anchors, canvasWidth, canvasHeight, motion) : [];
   const mouthContours: Record<string, MouthContour> = {};
   for (const layer of layers) if (layer.bn.startsWith('mouth_')) {
     const contour = mouthContour(layer,true,layer.bn==='mouth_close');
@@ -708,7 +833,6 @@ export function createAnime25RigAvatar(
   const target = { ...DEFAULT_PARAMS };
   const current = { ...DEFAULT_PARAMS };
   const bounce = { x: 0, v: 0, dy: 0 };
-
   function pointInTriangle(
     px: number,
     py: number,
@@ -759,6 +883,8 @@ export function createAnime25RigAvatar(
     return false;
   }
 
+  let phraseNod = 0;
+
   function deform(layer: RenderLayer, params: MotionParams) {
     if (layer.side === 'L' || layer.side === 'R') params = eyeSlotParameters(params, layer.side, eyeDrawings[layer.side], eyeFrames[layer.side]);
     const base = layer.base;
@@ -791,9 +917,17 @@ export function createAnime25RigAvatar(
       lidTilt: params.lidTilt, faceCenterX: anchors.face.cx };
     const mouthHalfWidth = (anchors.mouth.x1 - anchors.mouth.x0) / 2;
     const strandCount = layer.strands?.length || 0;
+    const detail = motion ? params.detailMotion : 0;
+    const secondary = motion?.secondary;
+    const part = layer.detailPart;
+    const isFrontHair = layer.bn === 'front hair';
+    const hairAmplitude = isFrontHair ? params.fhAmp : params.physAmp;
+    const tipGain = 3 * hairAmplitude / (2 + hairAmplitude);
+    const followMix = part === 'hair' ? detail * params.detailHair : 0;
     const centerX = layer.x + layer.w / 2;
     const centerY = layer.y + layer.h / 2;
-    const isFrontHair = layer.bn === 'front hair';
+    const pendantAngle = layer.pendantVertices && secondary ? secondary.ornament * detail * params.detailAccessory * .34 : 0;
+    const pendantSin = Math.sin(pendantAngle), pendantCosDelta = Math.cos(pendantAngle) - 1;
 
     for (let index = 0; index < base.length; index += 2) {
       let x = base[index];
@@ -987,6 +1121,18 @@ export function createAnime25RigAvatar(
           smooth((y - anchors.mouth.cy) / (anchors.face.y1 - anchors.mouth.cy));
       }
 
+      const pendant = layer.pendantVertices?.[vertex];
+      if (pendant && pendantAngle) {
+        const height = (pendant.bottom - pendant.top) * layer.h / layer.img.height;
+        const fixed = params.detailOrnamentRoot || pendant.root;
+        const pivotY = layer.y + pendant.top * layer.h / layer.img.height + fixed * height;
+        const lever = Math.max(0, y - pivotY);
+        const bend = smooth(lever / Math.max(1, height * .12));
+        const rx = x - (layer.x + pendant.pivotX * layer.w / layer.img.width);
+        x += bend * (pendantSin * lever + pendantCosDelta * rx);
+        y += bend * (pendantCosDelta * lever - pendantSin * rx);
+      }
+
       let headWeight = isHead ? 1 : layer.group === 'body' ? 0.16 : 0;
       if (layer.bn === 'neck') {
         headWeight =
@@ -997,7 +1143,13 @@ export function createAnime25RigAvatar(
           );
       }
 
+      if (detail > 0) {
+        // Additional named attachments inherit their actual mounting point.
+        if (part === 'earring') headWeight += (1 - headWeight) * detail;
+        if (part === 'tie' || layer.bn === 'sleeve' || layer.bn === 'skirt') headWeight += (.16 - headWeight) * detail;
+      }
       if (headWeight > 0) {
+        y += phraseNod * (anchors.face.y1 - anchors.face.y0) * .023 * headWeight;
         const rx = x - neckPivot.cx;
         const ry = y - neckPivot.cy;
         const rotatedX = rx * cosZ - ry * sinZ;
@@ -1038,7 +1190,7 @@ export function createAnime25RigAvatar(
         y += bounce.dy * params.bust * Math.exp(-gx * gx - gy * gy);
       }
 
-      if (layer.bn === 'handwear') {
+      if (layer.bn === 'handwear' || (detail > 0 && layer.bn === 'sleeve')) {
         const weight = smooth(((y - layer.y) / layer.h) * 1.15);
         y -= params.armY * 30 * faceScale * weight;
         y += params.armPos * 40 * faceScale;
@@ -1064,18 +1216,64 @@ export function createAnime25RigAvatar(
           HAIR_PHYSICS_SCALE;
         const softMix = u ** 1.2 * (isFrontHair ? params.fhSoft : params.soft);
         let dx = 0;
+        let tipDisplacement = 0;
         for (let strand = 0; strand < strandCount; strand += 1) {
           const weight = layer.sw[vertex * strandCount + strand];
           if (weight < 0.001) continue;
           const spring = layer.spr[strand];
+          if (followMix > 0 && spring.follower) tipDisplacement += weight * spring.follower.offset;
           dx +=
             weight *
             (spring.stiff.dx * (1 - softMix) + spring.soft.dx * softMix);
         }
-        x += dx * amplitude;
-        y += Math.abs(dx) * amplitude * 0.12;
+        if (followMix > 0) {
+          // Spread the bend over the free end. The crown and the upper part of
+          // a bang stay with the skull even when a fast turn reverses.
+          const free = clamp((layer.su[vertex] - .32) / .68, 0, 1);
+          const travel = tipDisplacement * free * free * tipGain;
+          x += dx * amplitude * (1 - followMix) + travel * followMix;
+          y += Math.abs(dx) * amplitude * .12 * (1 - followMix);
+        } else {
+          x += dx * amplitude;
+          y += Math.abs(dx) * amplitude * .12;
+        }
       }
 
+      if (secondary && detail > 0) {
+        const w = layer.secondaryWeights;
+        const scale = faceScale * detail;
+        if (w) {
+          const offset = vertex * 4;
+          const shoulder = w[offset], chestWeight = w[offset + 1], length = w[offset + 2], side = w[offset + 3];
+          if (part === 'shirt' || part === 'sleeve' || part === 'neck' || part === 'tie') {
+            y -= scale * params.detailShoulder * params.breath * 5 * shoulder;
+            x += scale * params.detailShoulder * params.breath * 2 * shoulder * side;
+          }
+          if (part === 'shirt' || part === 'tie') {
+            y += scale * params.detailChest * chestWeight * (secondary.chest * 6 - params.breath * 3);
+            x += scale * params.detailChest * chestWeight * params.breath * side * 6;
+          }
+          if (layer.fabric) {
+            const root = params.detailClothRoot;
+            const mobility = layer.fabric.freedom[vertex];
+            // The waistband has a vertical support region even when the PSD
+            // contains only a sliver of skirt. Preserve its small travel limit.
+            const free = part === 'skirt' ? mobility * smooth((length - root) / (1 - root))
+              : smooth((mobility - root) / (1 - root));
+            const reach = layer.fabric.reach * free * detail * (part === 'skirt' ? params.detailSkirt : params.detailCloth);
+            const sway = part === 'skirt' ? secondary.hem : secondary.cloth;
+            x += reach * sway;
+            y += reach * (sway * side * .13 - sway * sway * .15 + (layer.bn === 'sleeve' ? secondary.cuff : 0));
+          }
+          if (part === 'earring' || part === 'tie') {
+            const lag = part === 'earring' ? secondary.ornament : secondary.cloth;
+            const swing = lag * params.detailAccessory * detail * .18;
+            const lever = Math.min(layer.h, 120 * faceScale) * smooth((length - .18) / .82);
+            x += Math.sin(swing) * lever;
+            y -= (1 - Math.cos(swing)) * lever;
+          }
+        }
+      }
       output[index] = x;
       output[index + 1] = y;
     }
@@ -1100,8 +1298,6 @@ export function createAnime25RigAvatar(
         anchors.face.x1 - anchors.face.x0, hairLimitInput, layer.hairLimitState);
     }
 
-    void centerX;
-    void centerY;
   }
 
   function tick(now: number) {
@@ -1135,6 +1331,7 @@ export function createAnime25RigAvatar(
     target.body +=
       idleIntensity * motionTuning.idleScale * IDLE_SWAY_SCALE * 0.1 * Math.sin(time * 0.19 + 2.1);
 
+    motion?.gaze(target, profile.parameters, trackingInput, idleIntensity * motionTuning.idleScale, time);
     if (randomIntensity > 0 && now > nextRandom) {
       nextRandom = now + 1400 + Math.random() * 2600;
       randomTarget.ax = (Math.random() * 2 - 1) * 0.75;
@@ -1199,7 +1396,10 @@ export function createAnime25RigAvatar(
       }
     }
     if (voiceMouth !== null) target.mouthOpen = Math.max(target.mouthOpen, voiceMouth);
+    const trackingLipWidth = motion?.lipWidth(target, profile.parameters, trackingInput, trackingWeight, mouthContours) ?? false;
     for (const key of Object.keys(current) as (keyof MotionParams)[]) {
+      // Zero selects a different, artwork-specific pivot for each tassel.
+      if (key === 'detailOrnamentRoot') { current[key] = target[key]; continue; }
       const tracked = (trackingInput?.[key as keyof TrackingInput] !== undefined && trackingWeight > 0) ||
         (key === 'mouthOpen' && voiceMouth !== null);
       const immediateBlink = (key === 'eyeOpenL' || key === 'eyeOpenR') && blinkT >= 0;
@@ -1222,6 +1422,9 @@ export function createAnime25RigAvatar(
     dragInertia.y += dragInertia.vy * dt;
 
     const params = { ...current };
+    phraseNod = motion && target.conversationMotion
+      ? motion.pose(params, profile.parameters, trackingInput, trackingWeight, voiceMouth, activeIntensity, dt) : 0;
+    if (motionEnabled) motion?.lookTarget.apply(params, profile.parameters, trackingInput, trackingWeight, dt);
     for (const side of ['L', 'R'] as const) {
       const smile = hasEyeSmile[side] ? Math.max(smileForSide(params, side), side === 'L' ? params.eyeWinkL : params.eyeWinkR) : 0;
       eyeDrawings[side] = eyeSlots[side].resolveFrame({...drawnShape(params,side),smile,
@@ -1229,7 +1432,9 @@ export function createAnime25RigAvatar(
         side==='L'?params.eyeOpenL:params.eyeOpenR,dt);
       eyeFrames[side] = eyeSlots[side].getFrame();
     }
-    mouthFrame = mouthController.resolve(params,mouthRestWeight(trackingInput?.mouthOpen,trackingWeight));
+    const restWeight = motion ? motion.mouthRest(trackingInput, trackingWeight, voiceMouth)
+      : mouthRestWeight(trackingInput?.mouthOpen, trackingWeight);
+    mouthFrame = mouthController.resolve(params, restWeight, trackingLipWidth);
     params.mouthOpen = mouthFrame.openness;
     const dragPhysics = clamp(
       Math.hypot(dragInertia.x, dragInertia.y) * 1.05 * motionTuning.dragScale,
@@ -1253,14 +1458,23 @@ export function createAnime25RigAvatar(
         (0.5 + 0.5 * Math.sin((time * 2 * Math.PI) / 3.4 - 0.6)) -
       dragInertia.y * 0.14 * motionTuning.dragScale;
 
+    if (motion) {
+      motion.updateDetails(params, dt, effectivePhysics, profile.automation.idle ? motionTuning.hairWindScale * Math.sin(time * 1.13) : 0,
+        profile.automation.idle || dragPhysics > 0);
+      const swing = Math.abs(motion.secondary.ornament * params.detailMotion * params.detailAccessory);
+      for (const mesh of headwearMeshes) layers[mesh.index] = swing > .0001 ? mesh.articulated : mesh.original;
+    }
     hairLimitInput = updateHairMotionInput(hairLimitInput, params, time);
     const headDX =
       (params.angleX * 14 +
         params.angleZ * 0.07 * (neckPivot.cy - faceCenter.y)) *
       faceScale;
+    const faceHeight = anchors.face.y1 - anchors.face.y0;
+    const hairRoot = faceHeight * (.14 * params.angleX + .09 * params.angleZ + .035 * params.body);
     for (const layer of layers) {
-      if (!layer.spr) continue;
-      for (const spring of layer.spr) {
+      if (!layer.spr || !layer.strands) continue;
+      for (let index = 0; index < layer.spr.length; index++) {
+        const spring = layer.spr[index];
         const wind =
           physicsIntensity *
           HAIR_WIND_SCALE *
@@ -1271,6 +1485,15 @@ export function createAnime25RigAvatar(
           headDX +
           wind * faceScale +
           dragInertia.x * 18 * faceScale * motionTuning.dragScale;
+        if (spring.follower && params.detailMotion * params.detailHair > .0001 && effectivePhysics > 0) {
+          const strand = layer.strands[index];
+          const softness = layer.bn === 'front hair' ? params.fhSoft : params.soft;
+          advanceHairFollower(spring.follower, hairRoot, wind * faceScale,
+            strand.tipY - strand.rootY, faceHeight, params.detailHairLag, softness, dt);
+        } else if (spring.follower) {
+          spring.follower.ready = false;
+          spring.follower.offset = 0;
+        }
         let kk = 70;
         let damping = 9;
         let acceleration =
@@ -1406,6 +1629,8 @@ export function createAnime25RigAvatar(
   animationFrame = requestAnimationFrame(tick);
 
   return {
+    runtimeKind: motion ? 'extended' : 'original',
+    hasHangingHeadwear: () => headwearMeshes.length > 0,
     setFaceInspectionCapture(enabled) {
       if (enabled && !faceInspection) {
         const texture = gl.createTexture(), framebuffer = gl.createFramebuffer();
@@ -1441,6 +1666,7 @@ export function createAnime25RigAvatar(
     setVoiceMouth(value) {
       voiceMouth = value !== null && Number.isFinite(value) ? clamp(value, 0, 1) : null;
     },
+    setLookTarget(target) { motion?.lookTarget.setTarget(target); },
     setTrackingInput(input, weight) {
       trackingInput = input === null ? null : {};
       const keys: (keyof TrackingInput)[] = ['angleX', 'angleY', 'angleZ', 'body', 'eyeOpenL', 'eyeOpenR', 'eyeX', 'eyeY', 'mouthOpen', 'mouthForm', 'brow'];
@@ -1516,6 +1742,9 @@ export function createAnime25RigAvatar(
       }
     },
     setMotionProfile(profile: PsdMotionProfile) {
+      if (!profile.parameters.conversationMotion && profileRuntime.getProfile().parameters.conversationMotion) {
+        motion?.resetConversation();
+      }
       const wasBlinkEnabled = profileRuntime.getProfile().automation.blink;
       profileRuntime.setMotionProfile(profile);
       nextRandom = 0;
@@ -1558,12 +1787,13 @@ export function createAnime25RigAvatar(
       return matches;
     },
     getAnimationState() {
-      return { current: { ...current }, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
+      return { ...motion?.snapshot(), current: { ...current }, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
         eyeSlots:{L:eyeSlots.L.getSnapshot(),R:eyeSlots.R.getSnapshot()},
         randomTarget: { ...randomTarget }, bounce: { ...bounce },
         springs: new Map(layers.map(layer => [layer.name, structuredClone(layer.spr ?? [])])) };
     },
     setAnimationState(state) {
+      motion?.restore(state);
       if(state.mouthSelection)mouthController.setState(state.mouthSelection);
       if(state.eyeSlots)for(const side of ['L','R'] as const)eyeSlots[side].restore(state.eyeSlots[side]);
       else if(state.eyeDrawings)for(const side of ['L','R'] as const)eyeSlots[side].setState(state.eyeDrawings[side]);
@@ -1571,7 +1801,13 @@ export function createAnime25RigAvatar(
       blinkT = state.blinkT; nextBlink = state.nextBlink; nextRandom = state.nextRandom;
       for (const layer of layers) {
         const springs = state.springs.get(layer.name);
-        if (layer.spr && springs?.length === layer.spr.length) layer.spr.forEach((spring, i) => Object.assign(spring, springs[i]));
+        if (layer.spr && springs?.length === layer.spr.length) layer.spr.forEach((spring, i) => {
+          const saved = springs[i];
+          Object.assign(spring.stiff, saved.stiff);
+          Object.assign(spring.soft, saved.soft);
+          spring.phase = saved.phase;
+          if (spring.follower && saved.follower) Object.assign(spring.follower, saved.follower);
+        });
       }
       // Draw the replacement before it becomes visible; keep the current pose at dt=0.
       cancelAnimationFrame(animationFrame); last = performance.now(); tick(last);
@@ -1581,8 +1817,9 @@ export function createAnime25RigAvatar(
       cancelAnimationFrame(animationFrame);
       gl.deleteTexture(eyeMaskTexture);gl.deleteFramebuffer(eyeMaskFramebuffer);
       if (faceInspection) { gl.deleteTexture(faceInspection.texture); gl.deleteFramebuffer(faceInspection.framebuffer); }
-      for (const layer of layers) {
-        gl.deleteTexture(layer.tex);
+      for (const layer of layers) gl.deleteTexture(layer.tex);
+      const meshes = new Set([...layers, ...headwearMeshes.flatMap(({ original, articulated }) => [original, articulated])]);
+      for (const layer of meshes) {
         gl.deleteBuffer(layer.vboPos);
         gl.deleteBuffer(layer.vboUV);
         gl.deleteBuffer(layer.vboInk);

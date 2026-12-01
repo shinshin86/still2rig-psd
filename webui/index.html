@@ -445,6 +445,37 @@
             </div>
             <p class="mode-note">自動まばたきは、どのモーションでも上の設定に従います。</p>
           </div>
+          <div class="field">
+            <label class="field-head" for="avatar-runtime">動きの方式</label>
+            <select id="avatar-runtime" disabled>
+              <option value="original">従来版（アニメ2.5Dリグ）</option>
+              <option value="extended">拡張版（髪・服・体の揺れ）</option>
+            </select>
+            <label data-extended-only hidden><input id="pointer-look" type="checkbox"> プレビューでポインターを目で追う</label>
+          </div>
+          <div class="field toggle-control" data-extended-only hidden>
+            <div class="field-head">会話に合わせた仕草</div>
+            <div class="toggle-row">
+              <button id="conversation-motion-toggle" type="button" aria-label="会話に合わせた仕草" aria-pressed="false">OFF</button>
+              <span class="toggle-note">視線に少し遅れて肩が向き、話し始めに軽くうなずきます。口の描き分けがあれば、カメラで口を横に広げたりすぼめたりして使えます。</span>
+            </div>
+            <div class="button-row" role="group" aria-label="視線の向き">
+              <button type="button" data-look="-1">左を見る</button>
+              <button type="button" data-look="0">正面を見る</button>
+              <button type="button" data-look="1">右を見る</button>
+            </div>
+          </div>
+          <div class="field toggle-control" data-extended-only hidden>
+            <div class="field-head">髪・服・体の細かな揺れ（試作）</div>
+            <div class="toggle-row">
+              <button id="detail-motion-toggle" type="button" aria-label="髪・服・体の細かな揺れ" aria-pressed="false">OFF</button>
+              <span class="toggle-note">「全身＋髪」で呼吸や衣服の揺れも見られます。「細かい設定」で部位ごとに強さを調整できます。</span>
+            </div>
+          </div>
+          <div class="field">
+            <button id="save-detail-motion" type="button">このPSDの動きの設定を保存</button>
+            <span id="detail-motion-status" class="tuning-note" role="status"></span>
+          </div>
           <div class="field tuning-panel">
             <div class="field-head"><span>動きの強さ</span><output id="tuning-preset-value">標準</output></div>
             <div class="preset-row" aria-label="モーションプリセット">
@@ -510,7 +541,7 @@
             </details>
           </section>
           <details id="advanced-parameters" class="advanced-panel">
-            <summary><span>細かい設定</span><span class="parameter-count">50項目</span></summary>
+            <summary><span>細かい設定</span><span id="advanced-count" class="parameter-count"></span></summary>
             <div class="advanced-content">
               <div class="advanced-intro">
                 <p>顔や体の向き、目・口・髪の動き方を項目ごとに調整できます。目と口の開閉は上の操作が優先されます。</p>

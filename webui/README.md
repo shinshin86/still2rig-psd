@@ -78,6 +78,69 @@ head adjustments. Blush follows the head without feature deformation and only
 changes opacity. The stream page receives both settings. Selecting either
 part in **重なりを直す** reveals it without changing the motion settings.
 
+## Choose how a PSD moves
+
+In **動きを確認**, use **動きの方式** to choose **従来版（アニメ2.5Dリグ）**
+for the original motion or **拡張版（髪・服・体の揺れ）** for detailed motion.
+The local preview opens a new PSD in the original mode. Switching to the
+extended mode enables secondary motion. Select **全身＋髪** to see it at idle.
+The shoulders, upper garment, loose fabric and hair tips respond to breathing
+and changes in direction. Adjust the hair and fabric response time, how much
+fabric stays attached at the shoulder or waist, and each region's strength under detailed
+settings. Idle gaze is optional. Face turns use the original rig.
+The torso drives the loose sides of a jacket. An isolated sleeve can also follow
+an arm lift, and a skirt trails the waist. For a cropped portrait, motion tapers
+near the edge of the picture.
+Use **このPSDの動きの設定を保存** to remember the selected mode and detail
+settings for the same PSD in this browser. The stream view follows the preview's
+selection.
+
+The renderer recognizes separate `sleeve`, `skirt`, `earwear`, `hair ribbon`,
+`neckwear`, `neck ribbon`, and `necktie` layers when supplied in a PSD.
+If a `headwear` layer contains hanging ornaments, the accessory strength also
+controls their swing. The attachment setting at 0 uses the detected shape.
+At 0.5, the top half of each ornament follows the head and the lower half can
+swing. Both settings are available under **細かい設定**.
+Accessories painted onto another layer follow that layer. To check the enabled
+mode on a finalized PSD, run `npm run still2rig-psd -- motion-qa JOB --detail-motion`.
+Its report is saved under `reports/motion-qa-detail/`.
+
+The optional conversation control follows a glance with a head tilt and shoulder
+turn. A phrase onset adds a small nod when no tracked pitch is present. The
+left, center and right gaze buttons also work without a camera. Tracked lip
+width selects the existing rounded or smiling mouth artwork when available.
+Selecting an expression takes precedence. Silence from an active microphone
+allows the mouth to close during a smile. To check this mode with a local PSD,
+run `npm run still2rig-psd -- motion-qa JOB --conversation-motion`.
+
+## Embed a character on a website
+
+Run `npm run preview:build` from the repository root. Copy `embed.html`,
+`rigger.js`, and the `assets/` and `licenses/` directories from `webui/dist/` to one
+directory on your static site, for example `/characters/`. Place the layered
+PSD you want visitors to download in `/characters/models/avatar.psd`. The
+browser loads the PSD directly from your site.
+
+```html
+<iframe
+  src="/characters/embed.html?psd=models/avatar.psd"
+  title="Animated character"
+  width="360" height="480"
+  style="border: 0">
+</iframe>
+```
+
+The PSD URL is relative to `embed.html`, including when the host page is on
+another origin. Serve the player and PSD from the same origin. The player
+starts in extended mode with breathing, idle motion, automatic blinking, and
+hair and clothing motion where the PSD has the corresponding layers. In extended
+mode, move the pointer over the character or touch a spot in the image to turn
+the eyes and face toward it. Leaving the image or lifting your finger lets the
+character return to its idle pose. Append `&look=off` to disable this interaction.
+The background is transparent and the whole PSD fits inside the frame. For a tighter
+crop, append `&fit=cover` to the URL. To use the original motion, append
+`&runtime=original`. In HTML attributes, write the separator as `&amp;`.
+
 ## Expected PSD structure
 
 The renderer follows Anime2.5DRig layer naming, including `face`, `back hair`,

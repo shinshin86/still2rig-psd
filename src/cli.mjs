@@ -56,7 +56,7 @@ Usage:
     [--protected-band 8] [--alignment-radius 24] [--max-alignment-shift 12] [--max-alignment-scale 0.03]
     [--artwork-threshold 8] [--minimum-component-pixels 4]
     [--protected-check strict|seam] [--review-note TEXT] [--read-only [--request-dir DIR] [--preview-dir DIR]]
-  still2rig-psd motion-qa JOB [--negative-fixture]
+  still2rig-psd motion-qa JOB [--negative-fixture] [--detail-motion] [--conversation-motion]
   still2rig-psd status [JOB] [--json]
   still2rig-psd self-test
 
@@ -771,12 +771,19 @@ function motionQa(jobId, options) {
   if (!manifest.result?.psd) throw new Error('Finalize the job before running motion QA.');
   const psdFile = path.resolve(PROJECT_ROOT, manifest.result.psd);
   const negative = Boolean(options['negative-fixture']);
-  const outDir = path.join(root, 'reports', negative ? 'motion-qa-negative' : 'motion-qa');
-  const renderPsd = negative ? shiftedMouthFixture(psdFile, path.join(root, 'reports', 'motion-qa-negative-fixture.psd')) : psdFile;
+  const detail = Boolean(options['detail-motion']);
+  const conversation = Boolean(options['conversation-motion']);
+  const reportName = 'motion-qa' + (detail ? '-detail' : '') + (conversation ? '-conversation' : '');
+  const resultKey = detail && conversation ? 'detailConversationMotionQa'
+    : conversation ? 'conversationMotionQa' : detail ? 'detailMotionQa' : 'motionQa';
+  const outDir = path.join(root, 'reports', negative ? reportName + '-negative' : reportName);
+  const renderPsd = negative ? shiftedMouthFixture(psdFile, path.join(root, 'reports', reportName + '-negative-fixture.psd')) : psdFile;
   const result = spawnSync(process.execPath, [
     path.join(PROJECT_ROOT, 'webui', 'scripts', 'run-motion-qa.mjs'),
     '--psd', renderPsd,
     '--reference-psd', psdFile,
+    ...(detail ? ['--detail-motion', 'on'] : []),
+    ...(conversation ? ['--conversation-motion', 'on'] : []),
     '--out', outDir,
   ], { cwd: path.join(PROJECT_ROOT, 'webui'), encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
   if (negative) fs.rmSync(renderPsd, { force: true });
@@ -792,7 +799,7 @@ function motionQa(jobId, options) {
     updatedAt: new Date().toISOString(),
     result: {
       ...job.result,
-      motionQa: {
+      [resultKey]: {
         pass: report.pass,
         psdSha256: sha256File(psdFile),
         report: relativeProjectPath(reportFile),

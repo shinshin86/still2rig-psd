@@ -45,7 +45,7 @@ export function createMouthController(contours) {
   return {
     getState() {return {shape,isClosed,seamClosed};},
     setState(state) {shape=available[state.shape]?state.shape:'base';isClosed=Boolean(state.isClosed);seamClosed=Boolean(state.seamClosed);},
-    resolve(params,restWeight=1) {
+    resolve(params,restWeight=1,trackingLipWidth=false) {
       if(!closed)return {drawing:'',openness:clamp(params.mouthOpen??0),progress:0,weights:{base:1,laugh:0,round:0}};
       let laugh=available.laugh?clamp(params.mouthLaugh??0):0;
       let round=available.round?clamp(params.mouthRound??0):0;
@@ -55,7 +55,9 @@ export function createMouthController(contours) {
       if(!available[shape])shape=ranked[0];
       if(weights[ranked[0]]>weights[shape]+.04)shape=ranked[0];
       const gap=weights[ranked[0]]-(weights[ranked[1]]??0);
-      const shapeGate=smooth((gap-.08)/.24);
+      // A presenter can hold any intermediate lip width while sustaining a
+      // vowel. Keep the jaw open and fit one drawing to the shared contour.
+      const shapeGate=trackingLipWidth ? 1 : smooth((gap-.08)/.24);
       const openness=clamp(Math.max(params.mouthOpen??0,Math.max(.22*laugh+.4*round,params.expressionMouthOpen??0)*clamp(restWeight)));
       const threshold=.065+.07*clamp(params.mouthEase??.45);
       if(isClosed && openness>threshold+.012)isClosed=false;

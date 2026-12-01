@@ -171,6 +171,12 @@ Open the printed local URL. The WebUI lists generated PSDs from
 `.still2rig-psd/jobs/*/output/`, selects the newest result, and also accepts a
 local PSD through file selection or drag-and-drop. For a generated PSD,
 **Open save location** opens its output folder in the operating system's file manager.
+
+The preview can switch the same PSD between the original Anime2.5D motion and
+the extended runtime. To display the avatar on your own site, build the static
+player with `npm run preview:build` and place the PSD alongside `embed.html`.
+See the [iframe example and deployment instructions](webui/README.md).
+
 Before any PSD is open, **画像から新しくPSDを作る** copies a conversion request
 for Codex or Claude Code; paste it into the agent and add the image file's
 location on the last line. The preview remembers which agent you chose.
@@ -353,6 +359,11 @@ Apache-2.0 projects. The preview redistributes the MIT-licensed Anime2.5DRig
 tools may have additional terms.
 
 See [NOTICE.md](NOTICE.md) for third-party notices.
+
+PSD2Live's distinction between supported and freely moving fabric informed our
+clothing motion. The preview uses its own implementation to move cuffs and hems
+according to the shape of each garment in the PSD.
+[PSD2Live](https://github.com/tsunehimatoi/psd2live) · [Upstream component licenses](https://github.com/tsunehimatoi/psd2live/blob/14acb3b2cb955f0d03a0ebbba34b10e9591a6b06/README.en.md#license)
 
 ## Documentation
 

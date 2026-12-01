@@ -1,4 +1,6 @@
-export function installStreamControls(getPsd: () => string, start: () => void) {
+import type { AvatarRuntimeKind } from '../rig/avatarRuntime';
+
+export function installStreamControls(getPsd: () => string, start: () => void, getRuntime: () => AvatarRuntimeKind) {
   const background = document.querySelector<HTMLSelectElement>('#stream-background')!;
   const color = document.querySelector<HTMLInputElement>('#stream-color')!;
   const copy = document.querySelector<HTMLButtonElement>('#stream-copy')!;
@@ -9,6 +11,7 @@ export function installStreamControls(getPsd: () => string, start: () => void) {
     const target = new URL('stream.html', location.href);
     target.search = '';
     target.searchParams.set('psd', getPsd());
+    target.searchParams.set('runtime', getRuntime());
     target.searchParams.set('bg', background.value === 'custom' ? color.value : background.value);
     return target.href;
   };

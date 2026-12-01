@@ -1,0 +1,87 @@
+import { expressionParameterNames } from '../../../src/expressionPresets.mjs';
+import type { PsdMotionParameters } from '../psdMotionProfile';
+import type { TrackingInput } from '../tracking/pose.mjs';
+import { advanceConversation, createConversationState } from './conversationMotion';
+import { createDetailState, sampleDetailMotion, type DetailState } from './detailMotion';
+import { createLookTargetController, type LookTargetState } from './lookTarget.mjs';
+import { mouthRestWeight, type MouthContour } from './mouthExpression.mjs';
+
+type Tracking = Partial<TrackingInput> | null;
+type ConversationState = ReturnType<typeof createConversationState>;
+
+const clamp = (value: number) => Math.max(-1, Math.min(1, value));
+
+// Each extended avatar owns its followers. The original solver neither creates
+// this state nor runs the extra input, mesh or deformation passes.
+export class ExtendedAvatarMotion {
+  readonly lookTarget = createLookTargetController();
+  private conversation = createConversationState();
+  private detail = createDetailState();
+  secondary = { cloth: 0, hem: 0, cuff: 0, ornament: 0, chest: 0 };
+
+  resetConversation() {
+    this.conversation = createConversationState();
+  }
+
+  gaze(target: PsdMotionParameters, authored: PsdMotionParameters, tracking: Tracking, idle: number, time: number) {
+    const amount = target.detailMotion * target.detailGaze * idle;
+    if (!amount) return;
+    if (!authored.eyeX && tracking?.eyeX === undefined) target.eyeX += amount * .19 * Math.sin(time * .42 + .55);
+    if (!authored.eyeY && tracking?.eyeY === undefined) target.eyeY += amount * .08 * Math.sin(time * .31 + 2.2);
+  }
+
+  lipWidth(target: PsdMotionParameters, authored: PsdMotionParameters, tracking: Tracking,
+    trackingWeight: number, contours: Record<string, MouthContour>) {
+    if (!target.conversationMotion) return false;
+    // Signed camera width selects artwork only when no authored expression owns the mouth.
+    target.mouthForm = authored.mouthForm;
+    if (tracking?.mouthForm === undefined || !trackingWeight ||
+        expressionParameterNames.some(name => Math.abs(authored[name as keyof PsdMotionParameters]) > .001)) return false;
+    const form = tracking.mouthForm * trackingWeight;
+    if (contours[form > 0 ? 'mouth_round' : 'mouth_laugh'] && contours.mouth_close && contours.mouth_open) {
+      const t = Math.max(0, Math.min(1, (Math.abs(form) - .25) / .52));
+      target[form > 0 ? 'mouthRound' : 'mouthLaugh'] = t * t * (3 - 2 * t);
+    }
+    return true;
+  }
+
+  pose(params: PsdMotionParameters, authored: PsdMotionParameters, tracking: Tracking,
+    trackingWeight: number, voice: number | null, intensity: number, dt: number) {
+    const strength = Math.min(1, intensity);
+    const direction = clamp(params.eyeX * .78 + params.angleX * .46);
+    const speech = Math.max(voice ?? 0, (tracking?.mouthOpen ?? 0) * trackingWeight);
+    const response = advanceConversation(this.conversation, dt, direction, speech);
+    const room = (key: 'angleZ' | 'body' | 'angleY') => (1 - Math.abs(authored[key])) *
+      (tracking?.[key] === undefined ? 1 : 1 - trackingWeight);
+    params.angleZ = clamp(params.angleZ + response.glance * .93 * room('angleZ') * strength);
+    params.body = clamp(params.body + response.shoulders * .95 * room('body') * strength);
+    return response.nod * strength * room('angleY');
+  }
+
+  mouthRest(tracking: Tracking, trackingWeight: number, voice: number | null) {
+    return voice === null ? mouthRestWeight(tracking?.mouthOpen, trackingWeight)
+      : mouthRestWeight(Math.max(voice, (tracking?.mouthOpen ?? 0) * trackingWeight), 1);
+  }
+
+  updateDetails(params: PsdMotionParameters & { breath: number }, dt: number, drive: number, breeze: number, movingChest: boolean) {
+    if (params.detailMotion <= .0001) {
+      params.detailMotion = 0;
+      this.detail.ready = false;
+      return;
+    }
+    this.secondary = sampleDetailMotion(this.detail, dt, params.angleX, params.angleZ, params.body,
+      params.angleY, params.breath, drive, breeze, params.detailClothLag, params.armPos - params.armY * .75);
+    if (!movingChest) this.secondary.chest = 0;
+  }
+
+  snapshot() {
+    return { conversationState: { ...this.conversation }, detailState: structuredClone(this.detail),
+      lookTargetState: this.lookTarget.snapshot() };
+  }
+
+  restore(state: { conversationState?: ConversationState; detailState?: DetailState; lookTargetState?: LookTargetState }) {
+    this.lookTarget.restore(state.lookTargetState);
+    this.conversation = state.conversationState ? { ...state.conversationState } : createConversationState();
+    this.detail = state.detailState?.hem && state.detailState.cuff ? structuredClone(state.detailState) : createDetailState();
+  }
+}

@@ -21,6 +21,9 @@
   }
   function baseName(n) { return n.replace(/_\d+$/, ''); }
 
+  // Keep the legacy neutral depth for optional attachment drawings.
+  var DETAIL_ATTACHMENTS = new Set(['sleeve', 'skirt', 'hair ribbon', 'necktie', 'neckwear', 'neck ribbon']);
+
   var SLOTS = {
     'back hair':   { depth: 0.55, group: 'head', phys: 'hair' },
     'bottomwear':  { depth: 0.88, group: 'body' },
@@ -424,7 +427,7 @@
       if (!slot) {
         var c0 = centroidOf(e.alpha, W, H);
         slot = { depth: 1.0, group: (c0 && c0.cy < FACE.y1) ? 'head' : 'body' };
-        warnings.push('未知のレイヤー名 "' + e.name + '" — ' + slot.group + ' として扱います');
+        if (!DETAIL_ATTACHMENTS.has(bn)) warnings.push('未知のレイヤー名 "' + e.name + '" — ' + slot.group + ' として扱います');
       }
       if (slot.split) {
         var masks = splitSides(e.alpha, W, H, FACE.cx);

@@ -1,13 +1,17 @@
 # Third-party notices
 
-Still2Rig PSD orchestrates, but does not redistribute, these projects:
+Still2Rig PSD uses the following projects:
 
 - [See-through](https://github.com/shitagaki-lab/see-through), Apache License
   2.0. The default worker checks out a pinned upstream revision.
 - [colab-mcp-go](https://github.com/shinshin86/colab-mcp-go), Apache License
   2.0. It connects a local MCP client to a user-controlled Google Colab tab.
-- [ag-psd](https://github.com/Agamnentzar/ag-psd), MIT License. It is installed
-  from npm to write and validate PSD files locally.
+- [ag-psd](https://github.com/Agamnentzar/ag-psd), MIT License. The CLI uses it
+  to write and validate PSDs. The web player bundles it to read PSDs in the
+  browser. Its dependencies include base64-js (MIT) and pako (MIT and zlib).
+  Its JPEG decoder is adapted from jpeg-js and jpgjs, Copyright 2011
+  notmasteryet, under the Apache License 2.0. The static build includes these
+  notices and license texts in `licenses/`.
 - [Anime2.5DRig](https://github.com/852wa/Anime2.5DRig), MIT License,
   Copyright (c) 2026 hakoniwa. `webui` redistributes the upstream
   `lib/rigger.js` runtime and includes a derived WebGL preview renderer. The

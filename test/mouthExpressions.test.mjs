@@ -47,6 +47,18 @@ test('small input oscillations do not alternate mouth drawings at either handoff
   assert.equal(c.resolve({mouthOpen:.8,mouthLaugh:.8}).drawing,'mouth_laugh');
 });
 
+test('sustained tracked vowels stay open at intermediate lip widths', () => {
+  const mouth = createMouthController(contours);
+  for (const key of ['mouthLaugh', 'mouthRound']) {
+    for (let step = 0; step <= 20; step++) {
+      const pose = mouth.resolve({ mouthOpen: .8, [key]: step / 20 }, 1, true);
+      assert.notEqual(pose.drawing, 'mouth_close');
+      assert.ok(pose.progress > 0);
+    }
+  }
+  assert.equal(mouth.resolve({ mouthOpen: 0, mouthLaugh: .5 }, 0, true).drawing, 'mouth_close');
+});
+
 test('shape handoff uses matching geometry, while a full opening restores the selected drawing',()=>{
   const c=createMouthController(contours);
   const seam=c.resolve({mouthOpen:1,mouthLaugh:.5});

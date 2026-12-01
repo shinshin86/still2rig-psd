@@ -41,6 +41,13 @@ const LAYER_LABELS: Record<string, string> = {
   ...Object.fromEntries(expressions.map(item => [item.name, item.label])),
   'front hair': '前髪',
   headwear: '髪飾り・帽子',
+  earwear: '耳飾り',
+  'hair ribbon': '髪のリボン',
+  necktie: 'ネクタイ',
+  neckwear: '首元の飾り',
+  'neck ribbon': '襟元のリボン',
+  sleeve: '袖',
+  skirt: 'スカート',
 };
 
 function normalizedName(name: string): string {

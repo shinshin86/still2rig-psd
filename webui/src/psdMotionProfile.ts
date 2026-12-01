@@ -1,4 +1,5 @@
 import type { Anime25RigResult } from './rig/anime25Rig';
+import type { AvatarRuntimeKind } from './rig/avatarRuntime';
 
 export const PSD_MOTION_PROFILE_FORMAT =
   'still2rig-psd-motion-profile' as const;
@@ -12,6 +13,19 @@ const PSD_MOTION_PROFILE_STORE_FORMAT =
 const PSD_MOTION_PROFILE_STORE_VERSION = 1 as const;
 
 export interface PsdMotionParameters {
+  conversationMotion: number;
+  detailMotion: number;
+  detailSkirt: number;
+  detailClothRoot: number;
+  detailClothLag: number;
+  detailHairLag: number;
+  detailGaze: number;
+  detailHair: number;
+  detailShoulder: number;
+  detailChest: number;
+  detailCloth: number;
+  detailAccessory: number;
+  detailOrnamentRoot: number;
   angleX: number;
   angleY: number;
   angleZ: number;
@@ -76,7 +90,7 @@ export interface PsdMotionParameters {
 }
 
 export type PsdMotionParameterName = keyof PsdMotionParameters;
-export type PsdMotionParameterGroup = 'face' | 'eyes' | 'mouth' | 'physics';
+export type PsdMotionParameterGroup = 'face' | 'eyes' | 'mouth' | 'physics' | 'detail';
 
 export interface PsdMotionParameterDefinition {
   key: PsdMotionParameterName;
@@ -90,6 +104,19 @@ export interface PsdMotionParameterDefinition {
 
 export const PSD_MOTION_PARAMETER_DEFINITIONS: readonly PsdMotionParameterDefinition[] =
   [
+    { key: 'conversationMotion', label: '会話に合わせた仕草', group: 'detail', min: 0, max: 1, step: 1, hidden: true },
+    { key: 'detailMotion', label: '細かな動き', group: 'detail', min: 0, max: 1, step: 1, hidden: true },
+    { key: 'detailSkirt', label: 'スカート・下の服の揺れ', group: 'detail', min: 0, max: 1, step: 0.01 },
+    { key: 'detailClothRoot', label: '服の付け根を固定する範囲', group: 'detail', min: 0, max: 0.85, step: 0.01 },
+    { key: 'detailClothLag', label: '布が動きについてくるまでの遅れ', group: 'detail', min: 0, max: 1, step: 0.01 },
+    { key: 'detailHairLag', label: '毛先が動きについてくるまでの遅れ', group: 'detail', min: 0, max: 1, step: 0.01 },
+    { key: 'detailGaze', label: '待機中の視線', group: 'detail', min: 0, max: 1, step: 0.01 },
+    { key: 'detailHair', label: '毛先の余韻', group: 'detail', min: 0, max: 1, step: 0.01 },
+    { key: 'detailShoulder', label: '肩と腕の呼吸', group: 'detail', min: 0, max: 1, step: 0.01 },
+    { key: 'detailChest', label: '胸元の呼吸と余韻', group: 'detail', min: 0, max: 1, step: 0.01 },
+    { key: 'detailCloth', label: '袖・上着の裾の揺れ', group: 'detail', min: 0, max: 1, step: 0.01 },
+    { key: 'detailAccessory', label: '髪飾り・耳飾り・リボンの揺れ', group: 'detail', min: 0, max: 1, step: 0.01 },
+    { key: 'detailOrnamentRoot', label: '髪飾りを上からどこまで固定するか（0で自動、0.5で上半分）', group: 'detail', min: 0, max: 0.9, step: 0.01 },
     {
       key: 'angleX',
       label: 'Angle X',
@@ -370,6 +397,19 @@ export const PSD_MOTION_PARAMETER_DEFINITIONS: readonly PsdMotionParameterDefini
   ];
 
 export const DEFAULT_PSD_MOTION_PARAMETERS: Readonly<PsdMotionParameters> = {
+  conversationMotion: 0,
+  detailMotion: 0,
+  detailGaze: 0,
+  detailSkirt: 1,
+  detailClothRoot: 0.18,
+  detailClothLag: 0.60,
+  detailHairLag: 0.58,
+  detailHair: 1,
+  detailShoulder: 1,
+  detailChest: 1,
+  detailCloth: 1,
+  detailAccessory: 1,
+  detailOrnamentRoot: 0,
   angleX: 0,
   angleY: 0,
   angleZ: 0,
@@ -448,6 +488,7 @@ export const DEFAULT_PSD_MOTION_AUTOMATION: Readonly<PsdMotionAutomation> = {
 };
 
 export interface PsdMotionProfile {
+  runtimeKind: AvatarRuntimeKind;
   parameters: PsdMotionParameters;
   automation: PsdMotionAutomation;
 }
@@ -461,6 +502,7 @@ export interface PsdMotionModelIdentity {
 }
 
 export interface PsdMotionProfileFile {
+  runtimeKind: AvatarRuntimeKind;
   format: typeof PSD_MOTION_PROFILE_FORMAT;
   version: typeof PSD_MOTION_PROFILE_VERSION;
   exportedAt: string;
@@ -557,8 +599,12 @@ export function normalizePsdMotionAutomation(
 
 export function normalizePsdMotionProfile(value: unknown): PsdMotionProfile {
   const source = isRecord(value) ? value : {};
+  const parameters = normalizePsdMotionParameters(source.parameters);
+  // Profiles saved before the runtime selector used these two switches.
+  const runtimeKind = source.runtimeKind === 'original' || source.runtimeKind === 'extended'
+    ? source.runtimeKind : parameters.detailMotion > 0 || parameters.conversationMotion > 0 ? 'extended' : 'original';
   return {
-    parameters: normalizePsdMotionParameters(source.parameters),
+    runtimeKind, parameters,
     automation: normalizePsdMotionAutomation(source.automation),
   };
 }
@@ -644,6 +690,7 @@ export function createPsdMotionProfileFile(
     format: PSD_MOTION_PROFILE_FORMAT,
     version: PSD_MOTION_PROFILE_VERSION,
     exportedAt: exportedAt.toISOString(),
+    runtimeKind: normalized.runtimeKind,
     model: {
       sha256: identity.sha256.toLowerCase(),
       width: identity.width,
@@ -742,6 +789,7 @@ export function parsePsdMotionProfileJson(
       format: PSD_MOTION_PROFILE_FORMAT,
       version: PSD_MOTION_PROFILE_VERSION,
       exportedAt: value.exportedAt,
+      runtimeKind: profile.runtimeKind,
       model,
       parameters: profile.parameters,
       automation: profile.automation,

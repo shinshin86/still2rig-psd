@@ -5,7 +5,7 @@ export function mouthContour(layer:{x:number;y:number;img:{width:number;height:n
 export function createMouthController(contours:Record<string,MouthContour>):{
   getState():MouthSelection;
   setState(state:MouthSelection):void;
-  resolve(params:{mouthLaugh?:number;mouthRound?:number;mouthFrown?:number;mouthOpen?:number;mouthEase?:number;expressionMouthOpen?:number},restWeight?:number):MouthFrame;
+  resolve(params:{mouthLaugh?:number;mouthRound?:number;mouthFrown?:number;mouthOpen?:number;mouthEase?:number;expressionMouthOpen?:number},restWeight?:number,trackingLipWidth?:boolean):MouthFrame;
   warp(x:number,y:number,name:string,frame:MouthFrame):{x:number;y:number;visibility:number};
 };
 export function mouthRestWeight(trackedOpen:number|undefined,weight:number):number;

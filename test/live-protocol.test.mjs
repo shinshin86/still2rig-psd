@@ -3,12 +3,30 @@ import assert from 'node:assert/strict';
 import { parseLiveState } from '../webui/src/live/protocol.mjs';
 const state = () => ({ source: 'source-test-123', psd: 'opaque_psd', input: { angleX: 0.4, eyeOpenL: 0 }, weight: 1,
   settings: { mode: 'static', autoBlink: false, eyeOpen: 1, mouthOpen: 0, parameters: { physAmp: 2 }, tuning: { intensity: 1 } } });
+test('the relay preserves the runtime choice and reads settings saved before the selector', () => {
+  const value = state();
+  assert.equal(parseLiveState(value).settings.runtimeKind, 'original');
+  value.settings.parameters.detailMotion = 1;
+  assert.equal(parseLiveState(value).settings.runtimeKind, 'extended');
+  value.settings.runtimeKind = 'original';
+  assert.equal(parseLiveState(value).settings.runtimeKind, 'original');
+  value.settings.runtimeKind = 'unknown';
+  assert.throws(() => parseLiveState(value));
+});
 test('live state bounds all permitted numbers and preserves separate settings', () => {
   const input = state(); input.input.angleX = 8; input.input.eyeOpenL = -3; input.weight = 5;
   input.settings.parameters.physAmp = 200; input.settings.tuning.intensity = 10;
   const parsed = parseLiveState(input);
   assert.equal(parsed.input.angleX, 1); assert.equal(parsed.input.eyeOpenL, 0); assert.equal(parsed.weight, 1);
   assert.equal(parsed.settings.parameters.physAmp, 3); assert.equal(parsed.settings.tuning.intensity, 1.5);
+});
+test('only normalized look coordinates are relayed; older senders have no target', () => {
+  assert.equal(parseLiveState(state()).lookTarget, null);
+  assert.equal(parseLiveState({ ...state(), lookTarget: null }).lookTarget, null);
+  assert.deepEqual(parseLiveState({ ...state(), lookTarget: { x: -3, y: .4 } }).lookTarget, { x: -1, y: .4 });
+  for (const lookTarget of [{}, { x: 0 }, [1, 0], { x: 0, y: NaN }, { x: 0, y: 0, clientX: 100 }]) {
+    assert.throws(() => parseLiveState({ ...state(), lookTarget }));
+  }
 });
 test('live state rejects media fields, unknown keys, wrong types and non-finite numbers', () => {
   for (const change of [value => { value.image = 'data:image/png;base64,private'; }, value => { value.input.landmarks = [1, 2]; },

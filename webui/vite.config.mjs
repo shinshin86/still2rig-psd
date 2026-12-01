@@ -250,6 +250,7 @@ function faceAssetsPlugin() {
 
 const liveRelay = liveRelayPlugin({ listPsds: listGeneratedPsds, trusted: isTrustedActionRequest, sendJson });
 export default defineConfig({
+  base: './',
   // All app APIs are local/same-origin; let protected endpoints reject OPTIONS themselves.
   server: { cors: false },
   preview: { cors: false },
@@ -258,5 +259,29 @@ export default defineConfig({
     tokenFile: path.join(repositoryRoot, '.still2rig-psd', 'expression-token'),
     activeSource: psd => liveRelay.activeSource(psd),
   })],
-  build: { rolldownOptions: { input: { main: path.join(import.meta.dirname, 'index.html'), stream: path.join(import.meta.dirname, 'stream.html') } } },
+  build: {
+    license: { fileName: 'licenses/dependencies.md' },
+    rolldownOptions: {
+      plugins: [{
+        name: 'embed-license-notices',
+        generateBundle() {
+          for (const [fileName, source] of [
+            ['licenses/Still2Rig-PSD.txt', path.join(repositoryRoot, 'LICENSE')],
+            ['licenses/Anime2.5DRig.txt', path.join(import.meta.dirname, 'third-party', 'Anime2.5DRig-LICENSE.txt')],
+            ['licenses/pako-zlib.txt', path.join(import.meta.dirname, 'third-party', 'pako-zlib-LICENSE.txt')],
+            ['licenses/jpeg-decoder-NOTICE.txt', path.join(import.meta.dirname, 'third-party', 'jpeg-decoder-NOTICE.txt')],
+            ['licenses/Apache-2.0.txt', path.join(import.meta.dirname, 'third-party', 'Apache-2.0.txt')],
+            ['licenses/browser-helpers.txt', path.join(import.meta.dirname, 'third-party', 'browser-helpers-LICENSE.txt')],
+          ]) {
+            this.emitFile({ type: 'asset', fileName, source: fs.readFileSync(source, 'utf8') });
+          }
+        },
+      }],
+      input: {
+        main: path.join(import.meta.dirname, 'index.html'),
+        stream: path.join(import.meta.dirname, 'stream.html'),
+        embed: path.join(import.meta.dirname, 'embed.html'),
+      },
+    },
+  },
 });

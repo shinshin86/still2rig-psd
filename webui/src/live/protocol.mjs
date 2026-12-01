@@ -5,6 +5,8 @@ export const trackingRanges = Object.fromEntries([
   ...['eyeOpenL', 'eyeOpenR', 'mouthOpen'].map(key => [key, unit]),
 ]);
 const parameterRanges = {
+  conversationMotion: unit, detailMotion: unit, detailClothRoot: [0, .85], detailSkirt: unit, detailHairLag: unit, detailClothLag: unit, detailGaze: unit, detailHair: unit,
+  detailShoulder: unit, detailChest: unit, detailCloth: unit, detailAccessory: unit, detailOrnamentRoot: [0, .9],
   ...trackingRanges, eyeAngry: unit, eyeSad: unit, eyeSurprised: unit, eyeShy: unit, eyeFlustered: unit, eyeHalf: unit,  mouthFrown: unit, eyeSmile: unit, eyeSmileL: unit, eyeSmileR: unit, browWorry: unit, browAngry: unit, browFlat: unit, upperLid: unit, lidTilt: signed, eyeWide: unit, eyeNarrow: unit, eyeWinkL: unit, eyeWinkR: unit, blush: unit, tears: unit, sweat: unit, angerMark: unit, armY: signed, armPos: signed, irisScale: [0.5, 1.3], eyeEase: unit,
   eyeCY: signed, eyeCAng: signed, eyeScaleL: [0.5, 1.5], eyeScaleR: [0.5, 1.5],
   browAngL: signed, browAngR: signed, browAngSym: signed,
@@ -32,18 +34,24 @@ export function parseLayerOrder(value) {
   return [...value];
 }
 export function parseLiveState(value) {
-  if (!keysOnly(value, ['source', 'psd', 'input', 'weight', 'settings', 'layerOrder', 'voiceMouth'])) throw new Error('Invalid state');
+  if (!keysOnly(value, ['source', 'psd', 'input', 'weight', 'settings', 'layerOrder', 'voiceMouth', 'lookTarget'])) throw new Error('Invalid state');
   if (typeof value.source !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(value.source)) throw new Error('Invalid source');
   if (typeof value.psd !== 'string' || !/^[a-zA-Z0-9_-]{1,1024}$/.test(value.psd)) throw new Error('Invalid PSD');
   const s = value.settings;
-  if (!keysOnly(s, ['mode', 'autoBlink', 'eyeOpen', 'mouthOpen', 'parameters', 'tuning']) ||
+  if (!keysOnly(s, ['runtimeKind', 'mode', 'autoBlink', 'eyeOpen', 'mouthOpen', 'parameters', 'tuning']) ||
+      (s.runtimeKind !== undefined && !['original', 'extended'].includes(s.runtimeKind)) ||
       !['static', 'physics', 'idle-physics'].includes(s.mode) || typeof s.autoBlink !== 'boolean') throw new Error('Invalid settings');
+  const parameters = numbers(s.parameters, parameterRanges);
+  const runtimeKind = s.runtimeKind ?? (parameters.detailMotion > 0 || parameters.conversationMotion > 0 ? 'extended' : 'original');
+  const point = value.lookTarget;
+  if (point != null && !keysOnly(point, ['x', 'y'])) throw new Error('Invalid look target');
   return {
     source: value.source, psd: value.psd, layerOrder: parseLayerOrder(value.layerOrder),
+    lookTarget: point == null ? null : { x: number(point.x, -1, 1), y: number(point.y, -1, 1) },
     input: value.input === null ? null : numbers(value.input, trackingRanges),
     weight: number(value.weight, 0, 1),
     voiceMouth: value.voiceMouth == null ? null : number(value.voiceMouth, 0, 1),
-    settings: { mode: s.mode, autoBlink: s.autoBlink, eyeOpen: number(s.eyeOpen, 0, 1), mouthOpen: number(s.mouthOpen, 0, 1),
-      parameters: numbers(s.parameters, parameterRanges), tuning: numbers(s.tuning, tuningRanges) },
+    settings: { runtimeKind, mode: s.mode, autoBlink: s.autoBlink, eyeOpen: number(s.eyeOpen, 0, 1), mouthOpen: number(s.mouthOpen, 0, 1),
+      parameters, tuning: numbers(s.tuning, tuningRanges) },
   };
 }
