@@ -63,12 +63,18 @@ export function solveBodyPose(body, yaw, pitch, roll) {
   const range = (body.rightRange + body.leftRange + yaw * (body.rightRange - body.leftRange)) / 2;
   const turn = yaw * range * .35, nod = pitch * range * .21;
   const z = roll * .07, cos = Math.cos(z), sin = Math.sin(z);
+  // The strip of paint between the jaw and collar has to absorb the
+  // displacement. A large face on a short neck needs a shorter lever.
+  const neckSpan = body.jaw && body.collar ? Math.max(0, body.collar.y - body.jaw.y) : null;
+  const reachX = neckSpan === null ? body.width * .15 : Math.min(body.width * .30, neckSpan * .55);
+  const reachY = neckSpan === null ? body.height * .10 : Math.min(body.height * .19, neckSpan * .32);
   return {
     body, cos, sin,
-    narrowX: Math.cos(turn) - 1, narrowY: Math.cos(nod) - 1,
-    diagonal: Math.sin(turn) * Math.sin(nod),
-    advanceX: Math.sin(turn) * body.width * .30,
-    advanceY: -Math.sin(nod) * body.height * .19,
+    // A frontal drawing already contains both cheeks. Apply only half the
+    // plane's foreshortening so a turn doesn't squeeze the painted eye span.
+    narrowX: (Math.cos(turn) - 1) * .5, narrowY: (Math.cos(nod) - 1) * .5,
+    advanceX: Math.sin(turn) * reachX,
+    advanceY: -Math.sin(nod) * reachY,
     depthX: yaw * body.width * .105, depthY: -pitch * body.width * .075,
   };
 }
@@ -78,7 +84,9 @@ export function solveBodyPose(body, yaw, pitch, roll) {
 export function projectJoint(out, pose, x, y, weight, depth, surface) {
   const { body, cos, sin } = pose;
   const rx = x - body.pivotX, ry = y - body.pivotY;
-  const px = surface * ((x - body.middleX) * pose.narrowX + (y - body.middleY) * pose.diagonal);
+  // Foreshorten each painted axis before roll. A pitch-dependent x shear
+  // would tilt the chin away from the forehead on a diagonal turn.
+  const px = surface * (x - body.middleX) * pose.narrowX;
   const py = surface * (y - body.middleY) * pose.narrowY;
   out[0] = x + weight * ((cos - 1) * rx - sin * ry + cos * px - sin * py + pose.advanceX + depth * pose.depthX);
   out[1] = y + weight * (sin * rx + (cos - 1) * ry + sin * px + cos * py + pose.advanceY + depth * pose.depthY);

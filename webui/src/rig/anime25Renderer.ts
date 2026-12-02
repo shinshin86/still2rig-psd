@@ -954,6 +954,13 @@ function createRenderer(
 
   let phraseNod = 0;
 
+  function jointRelief(layer: RenderLayer) {
+    // The scalp and facial drawings turn together. Full foreground/background
+    // parallax here would open the parting before the free hair even swings.
+    if (layer.detailPart === 'earring') return 1;
+    return layer.group === 'head' || layer.detailPart === 'neck' ? .25 : 1;
+  }
+
   function jointWeight(layer: RenderLayer, y: number, detail: number) {
     const weight = layer.group === 'head' ? 1 : layer.group === 'body' ? .16 : 0;
     if (layer.bn === 'neck') {
@@ -973,6 +980,7 @@ function createRenderer(
     const base = layer.base;
     const output = layer.cur;
     const isHead = layer.group === 'head';
+    const relief = jointRelief(layer);
     const angleZ = params.angleZ * 0.07;
     const cosZ = Math.cos(angleZ);
     const sinZ = Math.sin(angleZ);
@@ -1236,9 +1244,6 @@ function createRenderer(
         y += phraseNod * (anchors.face.y1 - anchors.face.y0) * .023 * headWeight;
         if (bodyPose) {
           const surface = isHead || part === 'earring' || part === 'neck' ? 1 : 0;
-          // Keep facial drawings on a common surface. Independent hair retains
-          // its authored foreground or background depth.
-          const relief = surface && part !== 'hair' && part !== 'earring' ? .25 : 1;
           projectJoint(jointPoint, bodyPose, x, y, headWeight, (depth - 1) * relief, surface);
           x = jointPoint[0];
           y = jointPoint[1];
@@ -1412,8 +1417,7 @@ function createRenderer(
     const head = layer.group === 'head' || layer.detailPart === 'earring';
     const weight = jointWeight(layer, y, params.detailMotion);
     const animatedY = y + phraseNod * bodyPose.body.height * .023 * weight;
-    const relief = head && layer.detailPart !== 'hair' && layer.detailPart !== 'earring' ? .25 : 1;
-    projectJoint(mountPoint, bodyPose, x, animatedY, weight, (layer.depth - 1) * relief, Number(head));
+    projectJoint(mountPoint, bodyPose, x, animatedY, weight, (layer.depth - 1) * jointRelief(layer), Number(head));
     const breath = layer.group === 'body' ? params.breath * 2 : params.breathHead * 1.6;
     const rx = mountPoint[0] - bodyPivot.cx, ry = mountPoint[1] - bodyPivot.cy - breath * BREATH_SCALE * faceScale;
     mountPoint[0] = bodyPivot.cx + cos * rx - sin * ry;

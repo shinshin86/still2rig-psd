@@ -18,6 +18,34 @@ const coat = layer('topwear', 25, 115, 60, 40);
 const lips = layer('mouth_open', 45, 75, 10, 5);
 const geometry = measureBody([face, neck, coat, lips], anchors);
 
+test('diagonal turns preserve the angle between painted facial axes after roll', () => {
+  for (const yaw of [-1, .5, 1]) for (const pitch of [-1, .6, 1]) {
+    const pose = solveBodyPose(geometry, yaw, pitch, .7);
+    const points = [[50, 50], [75, 50], [50, 80]].map(([x, y]) => {
+      const result = new Float32Array(2);
+      projectJoint(result, pose, x, y, 1, 0, 1);
+      return result;
+    });
+    const [origin, right, lower] = points;
+    const dot = (right[0] - origin[0]) * (lower[0] - origin[0]) +
+      (right[1] - origin[1]) * (lower[1] - origin[1]);
+    assert.ok(Math.abs(dot) < .001);
+    assert.ok(Math.hypot(right[0] - origin[0], right[1] - origin[1]) >= .969 * 25);
+  }
+});
+
+test('head travel fits the measured neck span in both directions', () => {
+  const short = { ...geometry, jaw: { ...geometry.jaw, y: geometry.collar.y - 4 } };
+  for (const sign of [-1, 1]) {
+    const pose = solveBodyPose(short, sign, -sign, 0);
+    const longer = solveBodyPose(geometry, sign, -sign, 0);
+    assert.ok(sign * pose.advanceX > 0 && sign * pose.advanceY > 0);
+    assert.ok(Math.abs(pose.advanceX) < 1 && Math.abs(pose.advanceY) < 1);
+    assert.ok(Math.abs(pose.advanceX) < Math.abs(longer.advanceX));
+    assert.ok(Math.abs(pose.advanceY) < Math.abs(longer.advanceY));
+  }
+});
+
 test('measures painted cheek coverage and independent jaw and collar contacts', () => {
   assert.ok(geometry.jaw.y < geometry.collar.y);
   assert.equal(geometry.pivotY, geometry.collar.y);

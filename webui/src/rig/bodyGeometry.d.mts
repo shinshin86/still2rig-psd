@@ -15,7 +15,7 @@ interface BodyGeometry {
 }
 interface BodyPose {
   body: BodyGeometry; cos: number; sin: number; narrowX: number; narrowY: number;
-  diagonal: number; advanceX: number; advanceY: number; depthX: number; depthY: number;
+  advanceX: number; advanceY: number; depthX: number; depthY: number;
 }
 export function measureBody(layers: Layer[], anchors: Anchors): BodyGeometry | null;
 export function solveBodyPose(body: BodyGeometry, yaw: number, pitch: number, roll: number): BodyPose;
