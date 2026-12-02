@@ -85,6 +85,7 @@ interface StrandSpring {
 
 interface RenderLayer extends Anime25RigLayer {
   fabric?: { freedom: Float32Array; reach: number; cellDiagonal: number };
+  armJoint?: { clearance: Float32Array; depth: number };
   pendantVertices?: (Pendant | undefined)[];
   detailPart: DetailPart;
   secondaryWeights?: Float32Array;
@@ -636,6 +637,9 @@ function prepareExtendedMeshes(layers: RenderLayer[], gl: WebGLRenderingContext,
       const touchesWaist = garment.detailPart === 'skirt' && neighbor.bn === 'topwear';
       const touchesWrist = garment.bn === 'sleeve' && neighbor.bn === 'handwear';
       if (!touchesShirt && !touchesWaist && !touchesWrist) continue;
+      const armJoint = touchesShirt && neighbor.bn === 'handwear'
+        ? garment.armJoint ??= { clearance: new Float32Array(freedom.length).fill(1), depth: neighbor.depth }
+        : undefined;
       let distance = distances.get(neighbor);
       if (!distance) {
         distance = distanceToPaint(neighbor, 2 * maxCell);
@@ -647,6 +651,7 @@ function prepareExtendedMeshes(layers: RenderLayer[], gl: WebGLRenderingContext,
         // Pin all corners of a cell crossing this joint, including transparent
         // corners that still interpolate painted fragments of the same triangle.
         const clearance = smooth((distance(x, y) - cellDiagonal) / Math.max(1, cellDiagonal * .65));
+        if (armJoint) armJoint.clearance[i] = Math.min(armJoint.clearance[i], clearance);
         // A loose cuff can slide a little over the wrist inside it.
         freedom[i] *= touchesWrist ? .62 + .38 * clearance : clearance;
       }
@@ -944,6 +949,10 @@ function createRenderer(
       let x = base[index];
       let y = base[index + 1];
       const vertex = index >> 1;
+      // At the cut edge the shirt and the painted arm share one body motion.
+      const shirtFreedom = layer.armJoint?.clearance[vertex] ?? 1;
+      const depth = layer.armJoint
+        ? layer.armJoint.depth + shirtFreedom * (layer.depth - layer.armJoint.depth) : layer.depth;
       layer.inkVisibility[vertex] = 1;
       layer.lidShade[vertex] = 0;
       if(eyeAnchor && drawnStrength>0 && drawnFeatures && (layer.fade===activeDrawing?.parameter||layer.fade==='eyeOpen'||layer.bn==='eyebrow')) {
@@ -1170,13 +1179,13 @@ function createRenderer(
         x +=
           headWeight *
           faceScale *
-          (params.angleX * (14 + 40 * (layer.depth - 1)) +
+          (params.angleX * (14 + 40 * (depth - 1)) +
             params.angleX * (neckPivot.cy - y) * 0.028);
         y +=
           headWeight *
           faceScale *
-          (-params.angleY * (9 + 30 * (layer.depth - 1)) -
-            params.angleY * (layer.depth - 1) * (y - faceCenter.y) * 0.05);
+          (-params.angleY * (9 + 30 * (depth - 1)) -
+            params.angleY * (depth - 1) * (y - faceCenter.y) * 0.05);
       }
 
       y -=
@@ -1190,15 +1199,15 @@ function createRenderer(
           2.2 *
           BREATH_SCALE *
           faceScale *
-          smooth((chest.cy - y) / (chest.ry * 2));
+          smooth((chest.cy - y) / (chest.ry * 2)) * shirtFreedom;
       }
       if (layer.bn === 'topwear') {
         x =
           neckPivot.cx +
-          (x - neckPivot.cx) * (1 + params.breath * 0.003 * BREATH_SCALE);
+          (x - neckPivot.cx) * (1 + params.breath * 0.003 * BREATH_SCALE * shirtFreedom);
         const gx = (x - chest.cx) / chest.rx;
         const gy = (y - (chest.cy + params.bustY * 70 * faceScale)) / chest.ry;
-        y += bounce.dy * params.bust * Math.exp(-gx * gx - gy * gy);
+        y += bounce.dy * params.bust * Math.exp(-gx * gx - gy * gy) * shirtFreedom;
       }
 
       if (!motion && layer.bn === 'handwear') {
@@ -1260,8 +1269,8 @@ function createRenderer(
             x += scale * params.detailShoulder * params.breath * 2 * shoulder * side;
           }
           if (part === 'shirt' || part === 'tie') {
-            y += scale * params.detailChest * chestWeight * (secondary.chest * 6 - params.breath * 3);
-            x += scale * params.detailChest * chestWeight * params.breath * side * 6;
+            y += scale * params.detailChest * chestWeight * (secondary.chest * 6 - params.breath * 3) * shirtFreedom;
+            x += scale * params.detailChest * chestWeight * params.breath * side * 6 * shirtFreedom;
           }
           if (layer.fabric) {
             const root = params.detailClothRoot;
