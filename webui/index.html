@@ -265,7 +265,7 @@
       .camera-controls button { white-space: normal; overflow-wrap: anywhere; min-height: 44px; }
       .camera-controls .field { margin: 0; }
       #camera-device, #voice-device { min-height: 44px; }
-      .camera-check { display: flex; align-items: center; gap: 8px; font-size: 13px; min-height: 32px; }
+      .pointer-check, .camera-check { display: flex; align-items: center; gap: 8px; font-size: 13px; min-height: 32px; }
       .camera-controls video { width: 100%; max-width: 240px; border-radius: 8px; justify-self: center; }
       .camera-controls [hidden] { display: none; }
       .expression-panel { margin: 14px 0; padding: 12px; border: 1px solid #495570; border-radius: 10px; background: #171e2b; }
@@ -373,6 +373,22 @@
             <button id="camera-tab" type="button" role="tab" aria-selected="false" aria-controls="camera-panel" disabled>カメラで動かす<span id="camera-active-indicator" class="camera-active-indicator" aria-hidden="true" hidden></span></button>
           </div>
           <section id="motion-panel" role="tabpanel" aria-labelledby="motion-tab">
+          <div class="field">
+            <label class="field-head" for="avatar-runtime">動きの方式</label>
+            <select id="avatar-runtime" disabled>
+              <option value="extended" selected>Still2Rig PSD Runtime</option>
+              <option value="original">従来版（アニメ2.5Dリグ）</option>
+            </select>
+            <label class="pointer-check" data-extended-only hidden><input id="pointer-look" type="checkbox"> プレビューでポインターを目で追う</label>
+          </div>
+          <p id="motion-camera-conflict" class="tuning-note" role="status" hidden></p>
+          <div class="field">
+            <label class="field-head" for="zoom-control"><span>アバターの拡大縮小</span><output id="zoom-value">90%</output></label>
+            <div class="zoom-row">
+              <input id="zoom-control" type="range" min="50" max="200" step="5" value="90" />
+              <button id="view-reset" type="button">位置と倍率をリセット</button>
+            </div>
+          </div>
           <section id="idle-preview" class="field" aria-labelledby="idle-heading">
             <h2 id="idle-heading">待機モーション</h2>
             <div class="button-row" role="group" aria-labelledby="idle-heading">
@@ -413,7 +429,6 @@
               <button id="demo-stop" type="button" hidden>チェックを中止</button>
             </div>
           </div>
-          <p id="motion-camera-conflict" class="tuning-note" role="status" hidden></p>
           <div class="controls" aria-label="リグ操作パネル">
           <div class="field">
             <label class="field-head" for="eye-control"><span>目の開閉</span><output id="eye-value">100%</output></label>
@@ -430,74 +445,28 @@
             <label class="field-head" for="mouth-control"><span>口の開閉</span><output id="mouth-value">0%</output></label>
             <input id="mouth-control" type="range" min="0" max="100" value="0" />
           </div>
-          <div class="field">
-            <label class="field-head" for="zoom-control"><span>アバターの拡大縮小</span><output id="zoom-value">90%</output></label>
-            <div class="zoom-row">
-              <input id="zoom-control" type="range" min="50" max="200" step="5" value="90" />
-              <button id="view-reset" type="button">位置と倍率をリセット</button>
-            </div>
-          </div>
-          <div class="field">
-            <label class="field-head" for="avatar-runtime">動きの方式</label>
-            <select id="avatar-runtime" disabled>
-              <option value="extended" selected>Still2Rig PSD Runtime</option>
-              <option value="original">従来版（アニメ2.5Dリグ）</option>
-            </select>
-            <label data-extended-only hidden><input id="pointer-look" type="checkbox"> プレビューでポインターを目で追う</label>
-          </div>
-          <div class="field toggle-control" data-extended-only hidden>
-            <div class="field-head">会話に合わせた仕草</div>
-            <div class="toggle-row">
-              <button id="conversation-motion-toggle" type="button" aria-label="会話に合わせた仕草" aria-pressed="false">OFF</button>
-              <span class="toggle-note">視線に少し遅れて肩が向き、話し始めに軽くうなずきます。口の描き分けがあれば、カメラで口を横に広げたりすぼめたりして使えます。</span>
-            </div>
-            <div class="button-row" role="group" aria-label="視線の向き">
-              <button type="button" data-look="-1">左を見る</button>
-              <button type="button" data-look="0">正面を見る</button>
-              <button type="button" data-look="1">右を見る</button>
-            </div>
-          </div>
-          <div class="field toggle-control" data-extended-only hidden>
-            <div class="field-head">髪・服・体の細かな揺れ（試作）</div>
-            <div class="toggle-row">
-              <button id="detail-motion-toggle" type="button" aria-label="髪・服・体の細かな揺れ" aria-pressed="false">OFF</button>
-              <span class="toggle-note">「全身を動かす」で、体に合わせて髪や衣服が揺れます。「細かい設定」で部位ごとに強さを調整できます。</span>
-            </div>
-          </div>
-          <div class="field">
-            <button id="save-detail-motion" type="button">このPSDの動きの設定を保存</button>
-            <span id="detail-motion-status" class="tuning-note" role="status"></span>
-          </div>
-          <div class="field tuning-panel">
-            <div class="field-head"><span>動きの強さ</span><output id="tuning-preset-value">標準</output></div>
-            <div class="preset-row" aria-label="モーションプリセット">
-              <button type="button" data-motion-preset="calm" aria-pressed="false">おだやか</button>
-              <button type="button" data-motion-preset="standard" aria-pressed="true">標準</button>
-              <button type="button" data-motion-preset="active" aria-pressed="false">よく動く</button>
-            </div>
-            <details class="tuning-details">
-              <summary>動きの強さを細かく調整</summary>
-              <div class="tuning-grid">
-                <label class="tuning-item" for="motion-intensity">
-                  <span class="field-head"><span>全体の強度</span><output id="motion-intensity-value">100%</output></span>
-                  <input id="motion-intensity" type="range" min="0" max="150" step="5" value="100" />
+          <section class="expression-panel" aria-labelledby="expression-heading">
+            <h3 id="expression-heading">表情</h3>
+            <div id="expression-buttons" class="expression-buttons" role="group" aria-label="表情を選ぶ"></div>
+            <p id="expression-status" class="tuning-note" role="status">いつもの顔</p>
+            <p id="expression-add-hint" class="tuning-note" hidden>足りない絵は<a href="#expression-request-control">「表情の絵を作ってもらう」</a>から依頼できます。</p>
+            <p class="tuning-note">数字キー1〜9でも切り替えられます。選んだあと「細かい設定」で調整できます。</p>
+            <details id="expression-remote" class="advanced-panel">
+              <summary>他のアプリから切り替える</summary>
+              <div class="advanced-content">
+                <p class="tuning-note">OBSなど他のアプリを操作中でも、Stream Deck やショートカットから表情を切り替えられます。この画面は開いたままにしてください。</p>
+                <label class="tuning-item" for="expression-remote-url">送り先URL
+                  <input id="expression-remote-url" type="text" readonly aria-label="表情の送り先URL" />
                 </label>
-                <label class="tuning-item" for="hair-wind-scale">
-                  <span class="field-head"><span>髪に当たる風</span><output id="hair-wind-scale-value">100%</output></span>
-                  <input id="hair-wind-scale" type="range" min="0" max="150" step="5" value="100" />
-                </label>
-                <label class="tuning-item" for="hair-softness-scale">
-                  <span class="field-head"><span>髪の柔らかさ</span><output id="hair-softness-scale-value">100%</output></span>
-                  <input id="hair-softness-scale" type="range" min="0" max="120" step="5" value="100" />
-                </label>
-                <label class="tuning-item" for="drag-scale">
-                  <span class="field-head"><span>移動時の慣性</span><output id="drag-scale-value">100%</output></span>
-                  <input id="drag-scale" type="range" min="0" max="150" step="5" value="100" />
-                </label>
+                <button id="expression-remote-copy-url" type="button">URLをコピー</button>
+                <p class="tuning-note">合言葉: <span aria-label="合言葉は非表示">••••••••</span></p>
+                <button id="expression-remote-copy-secret" type="button">合言葉をコピー</button>
+                <button id="expression-remote-rotate" type="button">合言葉を作り直す</button>
+                <p class="tuning-note">作り直すと、前に設定したショートカットは使えなくなります。</p>
+                <p id="expression-remote-status" class="tuning-note" role="status" aria-live="polite"></p>
               </div>
             </details>
-            <p class="tuning-note">プリセットを選んだあと、必要な項目だけ微調整できます。0%でその成分を止められます。</p>
-          </div>
+          </section>
           <details id="expression-request-control" class="advanced-panel" hidden>
             <summary>表情の絵を作ってもらう</summary>
             <div class="advanced-content">
@@ -536,28 +505,55 @@
               </div>
             </div>
           </details>
-          <section class="expression-panel" aria-labelledby="expression-heading">
-            <h3 id="expression-heading">表情</h3>
-            <div id="expression-buttons" class="expression-buttons" role="group" aria-label="表情を選ぶ"></div>
-            <p id="expression-status" class="tuning-note" role="status">いつもの顔</p>
-            <p id="expression-add-hint" class="tuning-note" hidden>足りない絵は、上の<a href="#expression-request-control">「表情の絵を作ってもらう」</a>から依頼できます。</p>
-            <p class="tuning-note">数字キー1〜9でも切り替えられます。選んだあと「細かい設定」で調整できます。</p>
-            <details id="expression-remote" class="advanced-panel">
-              <summary>他のアプリから切り替える</summary>
-              <div class="advanced-content">
-                <p class="tuning-note">OBSなど他のアプリを操作中でも、Stream Deck やショートカットから表情を切り替えられます。この画面は開いたままにしてください。</p>
-                <label class="tuning-item" for="expression-remote-url">送り先URL
-                  <input id="expression-remote-url" type="text" readonly aria-label="表情の送り先URL" />
+          <div class="field toggle-control" data-extended-only hidden>
+            <div class="field-head">会話に合わせた仕草</div>
+            <div class="toggle-row">
+              <button id="conversation-motion-toggle" type="button" aria-label="会話に合わせた仕草" aria-pressed="false">OFF</button>
+              <span class="toggle-note">視線に少し遅れて肩が向き、話し始めに軽くうなずきます。口の描き分けがあれば、カメラで口を横に広げたりすぼめたりして使えます。</span>
+            </div>
+            <div class="button-row" role="group" aria-label="視線の向き">
+              <button type="button" data-look="-1">左を見る</button>
+              <button type="button" data-look="0">正面を見る</button>
+              <button type="button" data-look="1">右を見る</button>
+            </div>
+          </div>
+          <div class="field toggle-control" data-extended-only hidden>
+            <div class="field-head">髪・服・体の細かな揺れ（試作）</div>
+            <div class="toggle-row">
+              <button id="detail-motion-toggle" type="button" aria-label="髪・服・体の細かな揺れ" aria-pressed="false">OFF</button>
+              <span class="toggle-note">「全身を動かす」で、体に合わせて髪や衣服が揺れます。「細かい設定」で部位ごとに強さを調整できます。</span>
+            </div>
+          </div>
+          <div class="field tuning-panel">
+            <div class="field-head"><span>動きの強さ</span><output id="tuning-preset-value">標準</output></div>
+            <div class="preset-row" aria-label="モーションプリセット">
+              <button type="button" data-motion-preset="calm" aria-pressed="false">おだやか</button>
+              <button type="button" data-motion-preset="standard" aria-pressed="true">標準</button>
+              <button type="button" data-motion-preset="active" aria-pressed="false">よく動く</button>
+            </div>
+            <details class="tuning-details">
+              <summary>動きの強さを細かく調整</summary>
+              <div class="tuning-grid">
+                <label class="tuning-item" for="motion-intensity">
+                  <span class="field-head"><span>全体の強度</span><output id="motion-intensity-value">100%</output></span>
+                  <input id="motion-intensity" type="range" min="0" max="150" step="5" value="100" />
                 </label>
-                <button id="expression-remote-copy-url" type="button">URLをコピー</button>
-                <p class="tuning-note">合言葉: <span aria-label="合言葉は非表示">••••••••</span></p>
-                <button id="expression-remote-copy-secret" type="button">合言葉をコピー</button>
-                <button id="expression-remote-rotate" type="button">合言葉を作り直す</button>
-                <p class="tuning-note">作り直すと、前に設定したショートカットは使えなくなります。</p>
-                <p id="expression-remote-status" class="tuning-note" role="status" aria-live="polite"></p>
+                <label class="tuning-item" for="hair-wind-scale">
+                  <span class="field-head"><span>髪に当たる風</span><output id="hair-wind-scale-value">100%</output></span>
+                  <input id="hair-wind-scale" type="range" min="0" max="150" step="5" value="100" />
+                </label>
+                <label class="tuning-item" for="hair-softness-scale">
+                  <span class="field-head"><span>髪の柔らかさ</span><output id="hair-softness-scale-value">100%</output></span>
+                  <input id="hair-softness-scale" type="range" min="0" max="120" step="5" value="100" />
+                </label>
+                <label class="tuning-item" for="drag-scale">
+                  <span class="field-head"><span>移動時の慣性</span><output id="drag-scale-value">100%</output></span>
+                  <input id="drag-scale" type="range" min="0" max="150" step="5" value="100" />
+                </label>
               </div>
             </details>
-          </section>
+            <p class="tuning-note">プリセットを選んだあと、必要な項目だけ微調整できます。0%でその成分を止められます。</p>
+          </div>
           <details id="advanced-parameters" class="advanced-panel">
             <summary><span>細かい設定</span><span id="advanced-count" class="parameter-count"></span></summary>
             <div class="advanced-content">
@@ -568,6 +564,11 @@
               <div id="advanced-parameter-groups"></div>
             </div>
           </details>
+          <div class="field">
+            <button id="save-detail-motion" type="button">このPSDの動きの設定を保存</button>
+            <span class="tuning-note">保存する項目は、動きの方式、重心、会話に合わせた仕草、髪・服・体の細かな揺れです。</span>
+            <span id="detail-motion-status" class="tuning-note" role="status"></span>
+          </div>
           </div>
           <pre id="report"></pre>
           </section>
