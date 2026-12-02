@@ -21,6 +21,8 @@ export interface PsdMotionParameters {
   detailClothRoot: number;
   detailClothLag: number;
   detailHairLag: number;
+  hairPeriodSeconds: number;
+  hairAfterMotion: number;
   detailGaze: number;
   detailHair: number;
   detailShoulder: number;
@@ -118,8 +120,10 @@ export const PSD_MOTION_PARAMETER_DEFINITIONS: readonly PsdMotionParameterDefini
     { key: 'detailClothRoot', label: '服の付け根を固定する範囲', group: 'detail', min: 0, max: 0.85, step: 0.01 },
     { key: 'detailClothLag', label: '布が動きについてくるまでの遅れ', group: 'detail', min: 0, max: 1, step: 0.01 },
     { key: 'detailHairLag', label: '毛先が動きについてくるまでの遅れ', group: 'detail', min: 0, max: 1, step: 0.01 },
+    { key: 'hairPeriodSeconds', label: '一往復にかかる時間（秒）', group: 'detail', min: 1.6, max: 6.4, step: 0.1 },
+    { key: 'hairAfterMotion', label: '頭を止めた後の余韻（0で短く、1で長く）', group: 'detail', min: 0, max: 1, step: 0.01 },
     { key: 'detailGaze', label: '待機中の視線', group: 'detail', min: 0, max: 1, step: 0.01 },
-    { key: 'detailHair', label: '毛先の余韻', group: 'detail', min: 0, max: 1, step: 0.01 },
+    { key: 'detailHair', label: '頭の動きに毛先がついてくる強さ', group: 'detail', min: 0, max: 1, step: 0.01 },
     { key: 'detailShoulder', label: '肩と腕の呼吸', group: 'detail', min: 0, max: 1, step: 0.01 },
     { key: 'detailChest', label: '胸元の呼吸と余韻', group: 'detail', min: 0, max: 1, step: 0.01 },
     { key: 'detailCloth', label: '袖・上着の裾の揺れ', group: 'detail', min: 0, max: 1, step: 0.01 },
@@ -414,6 +418,8 @@ export const DEFAULT_PSD_MOTION_PARAMETERS: Readonly<PsdMotionParameters> = {
   detailClothRoot: 0.18,
   detailClothLag: 0.60,
   detailHairLag: 0.58,
+  hairPeriodSeconds: 3.2,
+  hairAfterMotion: 0.5,
   detailHair: 1,
   detailShoulder: 1,
   detailChest: 1,

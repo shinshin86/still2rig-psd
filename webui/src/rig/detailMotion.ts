@@ -6,6 +6,8 @@ export const detailLayers = {
   detailClothRoot: ['topwear', 'bottomwear', 'sleeve', 'skirt'],
   detailClothLag: ['topwear', 'bottomwear', 'sleeve', 'skirt', 'necktie', 'neckwear', 'neck ribbon'],
   detailHairLag: ['front hair', 'back hair'],
+  hairPeriodSeconds: ['front hair', 'back hair'],
+  hairAfterMotion: ['front hair', 'back hair'],
   detailChest: ['topwear'],
   detailShoulder: ['topwear', 'handwear', 'sleeve'],
   detailAccessory: ['earwear', 'hair ribbon', 'necktie', 'neckwear', 'neck ribbon'],

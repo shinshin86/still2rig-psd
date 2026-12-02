@@ -30,6 +30,7 @@ canvas for each active avatar. Call `dispose()` when removing or replacing one.
 
 | Method | Input |
 | --- | --- |
+| `setHairMotion({ amplitude, periodSeconds, afterMotion, wind })` | Change any subset during playback. Amplitude is 0–2 (default 1), the wind cycle is 1.6–6.4 seconds (default 3.2), and after-motion is 0–1 (default 0.5). Set wind to 0 to see how the hair settles after a turn. |
 | `setLookTarget({ x, y })` | Normalized coordinates from −1 to 1. Pass `null` to release the target. |
 | `setTrackingInput(pose, weight)` | Supply head, body, eye or mouth values and a blend weight from 0 to 1. Pass `null, 0` to release tracking. |
 | `setVoiceMouth(openness)` | A mouth opening from 0 to 1. Pass `null` to release voice input. |

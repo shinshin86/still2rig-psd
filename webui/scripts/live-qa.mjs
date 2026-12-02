@@ -79,9 +79,15 @@ export async function runLiveQa({ browser, baseUrl, psd, fixtureFile, qaRoot, re
   await sender.evaluate(() => {
     window.rigQa.setAutoBlink(false); window.rigQa.setMode('static');
     window.rigQa.setMotionTuning({ hairAmplitudeScale: 2 });
+    window.rigQa.setProfileParameter('hairPeriodSeconds', 2.4);
+    window.rigQa.setProfileParameter('hairAfterMotion', .75);
     window.rigQa.setProfileParameter('physAmp', 1.4);
   });
   await receiver.waitForFunction(() => window.streamQa.state().settings?.tuning.hairAmplitudeScale === 2);
+  await receiver.waitForFunction(() => {
+    const params = window.streamQa.state().settings?.parameters;
+    return params?.hairPeriodSeconds === 2.4 && params.hairAfterMotion === .75;
+  });
   const settings = await receiver.evaluate(() => window.streamQa.state().settings);
   // Voice alone must enable publishing, preserving a zero camera weight.
   await sender.evaluate(() => { window.rigQa.setLiveEnabled(false); window.rigQa.setTrackingInput(null, 0); window.rigQa.setVoiceMouth(0.8); });

@@ -13,7 +13,7 @@ export function createHairFollower(): HairFollower {
 /** Advance the free end of one lock in model pixels. A longer lock has a
  * longer pendulum period. The crown and facial artwork do not use this offset. */
 export function advanceHairFollower(state: HairFollower, root: number, wind: number,
-  length: number, faceHeight: number, lag: number, softness: number, dt: number) {
+  length: number, faceHeight: number, lag: number, softness: number, afterMotion: number, dt: number) {
   const target = root + wind;
   if (!state.ready) {
     state.position = root;
@@ -25,7 +25,10 @@ export function advanceHairFollower(state: HairFollower, root: number, wind: num
   if (dt <= 0) return;
   const relativeLength = Math.min(2, Math.max(.08, length / Math.max(1, faceHeight)));
   const frequency = 15 / (Math.sqrt(relativeLength) * (.55 + lag));
-  const damping = .69 - .22 * softness / (1 + softness);
+  const normalDamping = .69 - .22 * softness / (1 + softness);
+  const damping = afterMotion <= .5
+    ? .96 + (normalDamping - .96) * (2 * afterMotion)
+    : normalDamping + (.12 - normalDamping) * (2 * afterMotion - 1);
   const decay = damping * frequency;
   const oscillation = frequency * Math.sqrt(1 - damping * damping);
   // Interpolate the attachment between input samples. In the frame of this

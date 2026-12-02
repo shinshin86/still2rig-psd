@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { installFixedMotionClock } from './fixed-motion-clock.mjs';
 
-const channels = ['detailClothRoot', 'detailHairLag', 'detailClothLag', 'detailSkirt', 'detailGaze', 'detailHair', 'detailShoulder',
+const channels = ['detailClothRoot', 'detailHairLag', 'hairPeriodSeconds', 'detailClothLag', 'detailSkirt', 'detailGaze', 'detailHair', 'detailShoulder',
   'detailChest', 'detailCloth', 'detailAccessory'];
 
 export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixture, noHairFixture }) {
@@ -124,6 +124,8 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
       checks[key + 'ReachesPixels'] = full.slice(1).some((pose, i) => pose !== muted[i + 1]);
     }
     const tracked = await frames(true, undefined, 0, true);
+    const longTail = await frames(true, 'hairAfterMotion', 1, true);
+    checks.hairAfterMotionRespondsWithoutWind = longTail.slice(1).some((pose, i) => pose !== tracked[i + 1]);
     const trackedWithSkirtMuted = await frames(true, 'detailSkirt', 0, true);
     checks.trackedSkirtMovesWithoutIdle = tracked.slice(1).some((pose, i) => pose !== trackedWithSkirtMuted[i + 1]);
     const fixed = await frames(true, 'detailOrnamentRoot', .80);
@@ -132,6 +134,11 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
     checks.detailOrnamentRootAvailable = await page.locator('#parameter-detailOrnamentRoot').isEnabled();
     await page.evaluate(() => {
       window.rigQa.setProfileParameter('detailClothRoot', .38);
+      for (const [key, value] of [['hairPeriodSeconds', 4.8], ['hairAfterMotion', .85]]) {
+        const slider = document.querySelector('#hair-timing-controls #parameter-' + key);
+        slider.value = String(value);
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+      }
       window.rigQa.setProfileParameter('weightShift', -.65);
       window.rigQa.setProfileParameter('weightShiftFollow', .25);
       document.querySelector('#save-detail-motion').click();
@@ -150,6 +157,7 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
     checks.freshPsdUsesStill2Rig = other.runtime === 'extended' && other.detail === 1;
     checks.detailSavedForMatchingPsd = other.clothRoot !== .38 && saved.detailMotion === 1 && saved.detailClothRoot === .38;
     checks.weightShiftSavedForMatchingPsd = saved.weightShift === -.65 && saved.weightShiftFollow === .25;
+    checks.hairTimingSavedForMatchingPsd = saved.hairPeriodSeconds === 4.8 && saved.hairAfterMotion === .85;
     checks.weightShiftControlAvailable = await page.locator('#parameter-weightShift').isEnabled();
     checks.detailRequiresAccessoryArtwork = other.accessoryDisabled;
     checks.detailOrnamentRootSavedForMatchingPsd = saved.detailOrnamentRoot === .80 && other.root === 0;

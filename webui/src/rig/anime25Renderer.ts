@@ -119,6 +119,7 @@ interface RenderLayer extends Anime25RigLayer {
   ibo: WebGLBuffer;
   sw?: Float32Array;
   su?: Float32Array;
+  strandSpan?: Float32Array;
   spr?: StrandSpring[];
   bw?: Float32Array;
 }
@@ -129,6 +130,7 @@ interface MotionParams extends PsdMotionParameters {
 }
 
 interface AnimationState extends Partial<ReturnType<ExtendedAvatarMotion['snapshot']>> {
+  breezePhase: number;
   eyeSlots?: Record<'L'|'R', EyeDrawingSnapshot>;
   eyeDrawings?: Record<'L' | 'R', EyeDrawing>;
   mouthSelection?: MouthSelection;
@@ -544,6 +546,7 @@ function createRenderLayer(
     const sigma = spacing * 0.6;
     layer.sw = new Float32Array(vertexCount * strands.length);
     layer.su = new Float32Array(vertexCount);
+    if (motion) layer.strandSpan = new Float32Array(vertexCount);
     layer.spr = strands.map((_, index) => ({
       stiff: { x: 0, v: 0, dx: 0 },
       soft: { x: 0, v: 0, dx: 0 },
@@ -576,7 +579,9 @@ function createRenderLayer(
         rootY = strands[0].rootY;
         tipY = strands[0].tipY;
       }
-      layer.su[vertex] = clamp((y - rootY) / Math.max(1, tipY - rootY), 0, 1);
+      const span = Math.max(1, tipY - rootY);
+      layer.su[vertex] = clamp((y - rootY) / span, 0, 1);
+      if (layer.strandSpan) layer.strandSpan[vertex] = span;
     }
 
     if (layer.bn === 'front hair') {
@@ -815,6 +820,7 @@ function createRenderer(
     ...drawnEyeDefinitions.map(def => def.part)]);
   let animationFrame = 0;
   let last = performance.now();
+  let breezePhase = last / 1000 * (2 * Math.PI / DEFAULT_PSD_MOTION_PARAMETERS.hairPeriodSeconds);
   let hairLimitInput: HairMotionInput | null = null;
   let blinkT = -1;
   let nextBlink = last + 1800;
@@ -1245,11 +1251,20 @@ function createRenderer(
             weight *
             (spring.stiff.dx * (1 - softMix) + spring.soft.dx * softMix);
         }
-        if (followMix > 0) {
+        if (followMix > 0 && layer.strandSpan) {
           // Spread the bend over the free end. The crown and the upper part of
           // a bang stay with the skull even when a fast turn reverses.
           const free = clamp((layer.su[vertex] - fixedRoot) / (1 - fixedRoot), 0, 1);
-          const travel = tipDisplacement * free * free * tipGain;
+          const length = layer.strandSpan[vertex] * (1 - fixedRoot);
+          const tip = clamp(tipDisplacement * tipGain, -.48 * length, .48 * length);
+          const travel = tip * free * free;
+          // x = tip * free². Integrate sqrt(1 - (dx/ds)²) along the
+          // strand so the painted lock bends upwards without stretching.
+          const slope = 2 * tip * free / length;
+          if (Math.abs(slope) > .001) {
+            const heightRatio = .5 * (Math.sqrt(1 - slope * slope) + Math.asin(slope) / slope);
+            y -= length * free * (1 - heightRatio) * followMix;
+          }
           x += dx * amplitude * (1 - followMix) + travel * followMix;
           y += Math.abs(dx) * amplitude * .12 * (1 - followMix);
         } else {
@@ -1497,8 +1512,10 @@ function createRenderer(
     const faceHeight = anchors.face.y1 - anchors.face.y0;
     const hairRoot = faceHeight * (.14 * params.angleX + .09 * params.angleZ + .035 * params.body);
     // A shared breeze gives the free ends a readable beat when previewing hair alone.
-    const breezePhase = time * (2 * Math.PI / 3.2);
-    const previewWind = motion && !profile.automation.idle ? Math.sin(breezePhase) : null;
+    breezePhase = (breezePhase + dt * 2 * Math.PI / params.hairPeriodSeconds) % (2 * Math.PI);
+    const breeze = Math.sin(breezePhase);
+    const gustStrength = profile.automation.idle ? 1.25 : 4;
+    const tail = motion ? 2 * params.hairAfterMotion - 1 : 0;
     for (const layer of layers) {
       if (!layer.spr || !layer.strands) continue;
       for (let index = 0; index < layer.spr.length; index++) {
@@ -1507,9 +1524,9 @@ function createRenderer(
           physicsIntensity *
           HAIR_WIND_SCALE *
           motionTuning.hairWindScale *
-          (previewWind === null
-            ? 1.8 * Math.sin(time * 0.8 + spring.phase) + Math.sin(time * 1.9 + spring.phase * 2.3)
-            : 4.0 * previewWind + 0.45 * Math.sin(2 * breezePhase + spring.phase));
+          (motion
+            ? gustStrength * breeze + .45 * Math.sin(2 * breezePhase + spring.phase)
+            : 1.8 * Math.sin(time * .8 + spring.phase) + Math.sin(time * 1.9 + spring.phase * 2.3));
         const targetX =
           headDX +
           wind * faceScale +
@@ -1518,20 +1535,20 @@ function createRenderer(
           const strand = layer.strands[index];
           const softness = layer.bn === 'front hair' ? params.fhSoft : params.soft;
           advanceHairFollower(spring.follower, hairRoot, wind * faceScale,
-            strand.tipY - strand.rootY, faceHeight, params.detailHairLag, softness, dt);
+            strand.tipY - strand.rootY, faceHeight, params.detailHairLag, softness, params.hairAfterMotion, dt);
         } else if (spring.follower) {
           spring.follower.ready = false;
           spring.follower.offset = 0;
         }
         let kk = 70;
-        let damping = 9;
+        let damping = 9 - tail * 6;
         let acceleration =
           -kk * (spring.stiff.x - targetX) - damping * spring.stiff.v;
         spring.stiff.v += acceleration * dt;
         spring.stiff.x += spring.stiff.v * dt;
         spring.stiff.dx = -(spring.stiff.x - targetX) * 2.2;
         kk = 16;
-        damping = 1.3;
+        damping = tail < 0 ? 1.3 - tail * 5 : 1.3 - tail * .7;
         acceleration =
           -kk * (spring.soft.x - targetX) - damping * spring.soft.v;
         spring.soft.v += acceleration * dt;
@@ -1821,13 +1838,14 @@ function createRenderer(
       return matches;
     },
     getAnimationState() {
-      return { ...motion?.snapshot(), current: { ...current }, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
+      return { ...motion?.snapshot(), current: { ...current }, breezePhase, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
         eyeSlots:{L:eyeSlots.L.getSnapshot(),R:eyeSlots.R.getSnapshot()},
         randomTarget: { ...randomTarget }, bounce: { ...bounce },
         springs: new Map(layers.map(layer => [layer.name, structuredClone(layer.spr ?? [])])) };
     },
     setAnimationState(state) {
       motion?.restore(state);
+      breezePhase = state.breezePhase ?? breezePhase;
       if(state.mouthSelection)mouthController.setState(state.mouthSelection);
       if(state.eyeSlots)for(const side of ['L','R'] as const)eyeSlots[side].restore(state.eyeSlots[side]);
       else if(state.eyeDrawings)for(const side of ['L','R'] as const)eyeSlots[side].setState(state.eyeDrawings[side]);

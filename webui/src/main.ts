@@ -573,6 +573,7 @@ function resetAdvancedProfileParameters(): void {
 }
 
 function createAdvancedParameterControls(): void {
+  const hairTiming = requireElement<HTMLElement>('#hair-timing-controls');
   const definitions = PSD_MOTION_PARAMETER_DEFINITIONS.filter(
     (definition) => !BASIC_PARAMETER_KEYS.has(definition.key) && !definition.hidden,
   );
@@ -642,7 +643,8 @@ function createAdvancedParameterControls(): void {
         const help = document.createElement('span'); help.className = 'tuning-note';
         help.textContent = '＋で目頭、−で目尻を下げます。'; item.append(help);
       }
-      grid.append(item);
+      if (definition.key === 'hairPeriodSeconds' || definition.key === 'hairAfterMotion') hairTiming.append(item);
+      else grid.append(item);
     }
     details.append(summary, grid);
     advancedParameterGroups.append(details);
@@ -2147,8 +2149,9 @@ function setCameraConflicts(active: boolean): void {
     const part = name === 'eyeSurprised' ? 'eyes_surprised' : name === 'eyeShy' ? 'eyes_shy' : name === 'eyeFlustered' ? 'eyes_flustered' : name === 'eyeHalf' ? 'eyes_half' : name === 'eyeSad' ? 'eyes_sad' : name === 'eyeAngry' ? 'eyes_angry' : name === 'mouthFrown' ? 'mouth_frown' : name.startsWith('eyeSmile') ? 'eye_smile' : name === 'blush' || name === 'tears' || name === 'sweat' ? name : name === 'angerMark' ? 'anger_mark' : name === 'mouthLaugh' ? 'mouth_laugh' : name === 'mouthRound' ? 'mouth_round' : null;
     const detailParts = detailLayers[name as keyof typeof detailLayers];
     const missingOrnament = name === 'detailOrnamentRoot' && !hasHangingHeadwear;
-    const detailMissing = detailParts && !detailParts.some(candidate => avatarParts.has(candidate)) &&
-      !(name === 'detailAccessory' && hasHangingHeadwear);
+    const detailMissing = name === 'hairPeriodSeconds' || name === 'hairAfterMotion'
+      ? !activeRig?.layers.some(layer => layer.strands?.length)
+      : detailParts && !detailParts.some(candidate => avatarParts.has(candidate)) && !(name === 'detailAccessory' && hasHangingHeadwear);
     const missing = Boolean(missingOrnament || detailMissing || (part && !avatarParts.has(part)));
     control.unavailable.hidden = !missing;
     control.unavailable.textContent = missingOrnament ? 'このPSDでは、揺らせる縦長の髪飾りを検出できませんでした。' :

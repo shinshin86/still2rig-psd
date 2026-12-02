@@ -13,6 +13,15 @@ export const loadAvatar: typeof LoadAvatar = async (canvas, psd) => {
   const avatar = createAvatarRuntime(profile.runtimeKind, canvas, detection.rig);
   avatar.setMotionProfile(profile);
   return {
+    setHairMotion({ amplitude, periodSeconds, afterMotion, wind }) {
+      if (periodSeconds !== undefined && Number.isFinite(periodSeconds)) profile.parameters.hairPeriodSeconds = periodSeconds;
+      if (afterMotion !== undefined && Number.isFinite(afterMotion)) profile.parameters.hairAfterMotion = afterMotion;
+      avatar.setMotionProfile(profile);
+      avatar.setMotionTuning({
+        hairAmplitudeScale: Number.isFinite(amplitude) ? amplitude : undefined,
+        hairWindScale: Number.isFinite(wind) ? wind : undefined,
+      });
+    },
     setLookTarget: avatar.setLookTarget,
     setTrackingInput: avatar.setTrackingInput,
     setVoiceMouth: avatar.setVoiceMouth,
