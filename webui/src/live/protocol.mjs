@@ -15,7 +15,7 @@ const parameterRanges = {
   physAmp: [0, 3], soft: [0, 3], fhAmp: [0, 3], fhSoft: [0, 2],
   bangL: signed, bangC: signed, bangR: signed, bust: [0, 4], bustY: [-3, 3],
 };
-const tuningRanges = Object.fromEntries(['idleScale', 'breathScale', 'hairWindScale', 'hairAmplitudeScale', 'dragScale'].map(key => [key, [0, 1.5]]));
+const tuningRanges = Object.fromEntries(['idleScale', 'idleHeadScale', 'breathScale', 'hairWindScale', 'hairAmplitudeScale', 'dragScale'].map(key => [key, [0, 1.5]]));
 Object.assign(tuningRanges, { hairSoftnessScale: [0, 1.2], intensity: [0, 1.5] });
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const keysOnly = (value, keys) => record(value) && Object.keys(value).every(key => keys.includes(key));

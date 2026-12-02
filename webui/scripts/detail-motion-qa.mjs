@@ -43,6 +43,27 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
     }, { enabled, parameter, value, tracking });
     return samples.map(sample => createHash('sha256').update(sample).digest('hex'));
   }
+  async function idlePreviewFrame(body, head) {
+    await load(fixture);
+    const image = await page.evaluate(({ body, head }) => {
+      const rig = window.rigQa;
+      rig.setAutoBlink(false);
+      rig.setMotionTuning({ breathScale: 0, hairWindScale: 0 });
+      const setSlider = (id, value) => {
+        const input = document.getElementById(id);
+        input.value = String(value);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      setSlider('idle-head-scale', head);
+      setSlider('idle-scale', body);
+      document.querySelector('[data-mode="idle-physics"]').click();
+      globalThis.__motionQaClock.advance(1800);
+      const frame = document.querySelector('#rig-canvas').toDataURL();
+      const tuning = rig.getMotionTuning();
+      return tuning.idleHeadScale === head / 100 && tuning.idleScale === body / 100 ? frame : null;
+    }, { body, head });
+    return image && createHash('sha256').update(image).digest('hex');
+  }
   try {
     const base = await frames(false);
     const full = await frames(true);
@@ -64,6 +85,11 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
       return { extendedKeepsDrawnArmPose: same && hidden,
         originalKeepsArmControls: shown() && rendered(0) !== rendered(1) };
     }));
+    const idleFrames = [];
+    for (const [body, head] of [[0, 0], [100, 0], [0, 100]]) {
+      idleFrames.push(await idlePreviewFrame(body, head));
+    }
+    checks.independentIdleHeadAndBody = idleFrames.every(Boolean) && new Set(idleFrames).size === 3;
     for (const key of channels) {
       const muted = await frames(true, key);
       checks[key + 'ReachesPixels'] = full.slice(1).some((pose, i) => pose !== muted[i + 1]);

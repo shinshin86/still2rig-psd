@@ -236,6 +236,7 @@ const tuningPresetValue = requireElement<HTMLOutputElement>('#tuning-preset-valu
 const tuningInputIds = [
   'motion-intensity',
   'idle-scale',
+  'idle-head-scale',
   'breath-scale',
   'hair-wind-scale',
   'hair-amplitude-scale',
@@ -333,6 +334,7 @@ const MOTION_PRESETS: Record<Exclude<MotionPreset, 'custom'>, UiMotionTuning> = 
   calm: {
     intensity: 0.65,
     idleScale: 0.6,
+    idleHeadScale: 0.6,
     breathScale: 0.75,
     hairWindScale: 0.5,
     hairAmplitudeScale: 0.65,
@@ -346,6 +348,7 @@ const MOTION_PRESETS: Record<Exclude<MotionPreset, 'custom'>, UiMotionTuning> = 
   active: {
     intensity: 1.15,
     idleScale: 1.15,
+    idleHeadScale: 1.15,
     breathScale: 1.1,
     hairWindScale: 1.2,
     hairAmplitudeScale: 1.15,
@@ -364,6 +367,7 @@ const PRESET_LABELS: Record<MotionPreset, string> = {
 const tuningKeys: Record<TuningInputId, keyof UiMotionTuning> = {
   'motion-intensity': 'intensity',
   'idle-scale': 'idleScale',
+  'idle-head-scale': 'idleHeadScale',
   'breath-scale': 'breathScale',
   'hair-wind-scale': 'hairWindScale',
   'hair-amplitude-scale': 'hairAmplitudeScale',
@@ -624,7 +628,7 @@ function createAdvancedParameterControls(): void {
       advancedControls.set(definition.key, { definition, range, number, unavailable });
       syncAdvancedParameterControl(definition.key);
       const update = (input: HTMLInputElement) => {
-        demoToken += 1;
+        cancelDemo();
         applyProfileParameter(definition, Number(input.value));
       };
       range.addEventListener('input', () => update(range));
@@ -1352,7 +1356,7 @@ function setWorkspaceMode(mode: WorkspaceMode): void {
   layerEditPanel.hidden = mode !== 'layers';
   previewModeBadge.hidden = mode !== 'layers';
   selectedPartBadge.hidden = mode !== 'layers' || !selectedEditableLayer();
-  demoToken += 1;
+  cancelDemo();
   if (mode === 'layers') {
     cameraControls?.stop();
     voiceControls?.stop();
@@ -1369,12 +1373,12 @@ function setWorkspaceMode(mode: WorkspaceMode): void {
   } else {
     hideCanvasPickMenu(true);
     clearLayerFocus();
-    applyAvatarMotionMode(currentMode);
+    selectMode(currentMode);
     statusNode.textContent = '準備完了';
-    phaseNode.textContent = 'PSD読み込み完了';
-    detailNode.textContent = mode === 'camera'
-      ? 'カメラを開始すると、顔の動きに合わせて動かせます。'
-      : '「動きを自動チェック」または個別の操作を試せます。';
+    if (mode === 'camera') {
+      phaseNode.textContent = 'カメラで動かす';
+      detailNode.textContent = 'カメラを開始すると、顔の動きに合わせて動かせます。';
+    }
   }
   renderLayerEditor();
 }
@@ -1402,6 +1406,7 @@ function applyMotionTuning(
   motionTuning = {
     intensity: clampValue(value.intensity ?? motionTuning.intensity, 0, 1.5),
     idleScale: clampValue(value.idleScale ?? motionTuning.idleScale, 0, 1.5),
+    idleHeadScale: clampValue(value.idleHeadScale ?? value.idleScale ?? motionTuning.idleHeadScale, 0, 1.5),
     breathScale: clampValue(value.breathScale ?? motionTuning.breathScale, 0, 1.5),
     hairWindScale: clampValue(value.hairWindScale ?? motionTuning.hairWindScale, 0, 1.5),
     hairAmplitudeScale: clampValue(
@@ -1541,25 +1546,32 @@ function selectRuntime(kind: AvatarRuntimeKind): void {
 
 function selectMode(mode: QaMode): void {
   currentMode = mode;
-  api.setMode(mode);
+  applyAvatarMotionMode(mode);
   for (const button of modeButtons) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
-  const labels: Record<QaMode, string> = { static: '静止表示', physics: '髪揺れ', 'idle-physics': '全身＋髪' };
+  const labels: Record<QaMode, string> = { static: '待機モーション停止', physics: '髪の揺れを再生中', 'idle-physics': '全身の待機モーションを再生中' };
   const details: Record<QaMode, string> = {
-    static: '自動まばたき以外のモーションを止めます。',
-    physics: '顔と胴体を固定し、髪だけを動かします。',
-    'idle-physics': '呼吸・上半身・髪をまとめて動かします。',
+    static: '自動まばたきは、目の設定に従います。',
+    physics: '髪の揺れを繰り返し再生します。',
+    'idle-physics': '体の揺れ、顔の向き、呼吸の大きさを調整できます。',
   };
   api.setLabel(labels[mode], details[mode], 0);
 }
 
+function cancelDemo(): void {
+  demoToken += 1;
+  demoStop.hidden = true;
+}
+
 async function runDemo(): Promise<void> {
   const token = ++demoToken;
+  demoStop.hidden = false;
   selectMode('static');
-  api.setLabel('動きを自動チェック', '口 → まばたき → 髪揺れ → 全身＋髪', 0.05);
+  api.setLabel('動きを自動チェック', '口 → まばたき → 髪揺れ → 全身の待機モーション', 0.05);
   for (let cycle = 0; cycle < 2 && token === demoToken; cycle += 1) {
     for (let step = 0; step <= 10 && token === demoToken; step += 1) { api.setState(1, step / 10); syncControls(); await delay(55); }
     for (let step = 9; step >= 0 && token === demoToken; step -= 1) { api.setState(1, step / 10); syncControls(); await delay(55); }
   }
+  if (token !== demoToken) return;
   api.setLabel('動きを自動チェック', 'まばたきを確認中', 0.35);
   for (let cycle = 0; cycle < 2 && token === demoToken; cycle += 1) {
     for (let step = 10; step >= 0 && token === demoToken; step -= 1) { api.setState(step / 10, 0); syncControls(); await delay(42); }
@@ -1569,8 +1581,9 @@ async function runDemo(): Promise<void> {
   if (token !== demoToken) return;
   api.setState(1, 0); syncControls(); selectMode('physics'); api.setLabel('動きを自動チェック', '髪揺れを確認中', 0.62); await delay(3500);
   if (token !== demoToken) return;
-  selectMode('idle-physics'); api.setLabel('動きを自動チェック', '全身＋髪を確認中', 0.82); await delay(5000);
+  selectMode('idle-physics'); api.setLabel('動きを自動チェック', '全身の待機モーションを確認中', 0.82); await delay(5000);
   if (token !== demoToken) return;
+  demoStop.hidden = true;
   selectMode('static'); api.setLabel('自動チェック完了', '続けて個別の操作を試せます。', 1);
 }
 
@@ -1627,10 +1640,7 @@ const api: RigQaApi = {
     avatar?.setMouthOpen(mouthOpen);
   },
   setExpression: selectExpression,
-  setMode(mode) {
-    currentMode = mode;
-    applyAvatarMotionMode(mode);
-  },
+  setMode: selectMode,
   setAutoBlink(enabled) {
     autoBlinkEnabled = enabled;
     syncBlinkControls();
@@ -1692,7 +1702,7 @@ const api: RigQaApi = {
 window.rigQa = api;
 
 function setLoadingState(fileName: string): void {
-  demoToken += 1;
+  cancelDemo();
   api.error = null;
   statusNode.textContent = '読込中';
   phaseNode.textContent = 'PSDを読み込み中';
@@ -1790,7 +1800,7 @@ async function activatePsd(
   if (!options.editorRefresh) statusNode.textContent = '準備完了';
   reportNode.textContent = JSON.stringify({ summary: detection.summary, anchors: detection.rig.anchors }, null, 2);
   if (!options.editorRefresh) {
-    api.setLabel('PSD読み込み完了', '「動きを自動チェック」または個別の操作を試せます。', 1);
+    api.setLabel('PSD読み込み完了', '「全身を動かす」で待機モーションを再生できます。', 1);
   }
   document.body.dataset.fileLoadState = 'ready';
 }
@@ -2136,7 +2146,7 @@ function setCameraConflicts(active: boolean): void {
     control.range.disabled = disabled;
     control.number.disabled = disabled;
   }
-  if (anyActive) demoToken += 1;
+  if (anyActive) cancelDemo();
 }
 
 function installEventListeners(): void {
@@ -2373,19 +2383,19 @@ function installEventListeners(): void {
   });
 
   eyeControl.addEventListener('input', () => {
-    demoToken += 1;
+    cancelDemo();
     api.setState(Number(eyeControl.value) / 100, mouthOpen);
     syncControls();
     api.setLabel('手動操作', '目の開閉を調整中', Number(eyeControl.value) / 100);
   });
   mouthControl.addEventListener('input', () => {
-    demoToken += 1;
+    cancelDemo();
     api.setState(eyeOpen, Number(mouthControl.value) / 100);
     syncControls();
     api.setLabel('手動操作', '口の開閉を調整中', Number(mouthControl.value) / 100);
   });
   blinkToggle.addEventListener('click', () => {
-    demoToken += 1;
+    cancelDemo();
     api.setAutoBlink(!autoBlinkEnabled);
     api.setLabel(
       '自動まばたき',
@@ -2474,13 +2484,13 @@ function installEventListeners(): void {
     api.setLabel('表示操作', `倍率 ${Math.round(viewScale * 100)}%`, viewScale / 2);
   }, { passive: false });
   for (const button of modeButtons) button.addEventListener('click', () => {
-    demoToken += 1;
+    cancelDemo();
     selectMode((button.dataset.mode ?? 'static') as QaMode);
   });
   for (const button of presetButtons) button.addEventListener('click', () => {
     const preset = button.dataset.motionPreset as Exclude<MotionPreset, 'custom'>;
     if (!MOTION_PRESETS[preset]) return;
-    demoToken += 1;
+    cancelDemo();
     applyMotionTuning(MOTION_PRESETS[preset], preset);
     api.setLabel(
       `${PRESET_LABELS[preset]}モーション`,
@@ -2490,23 +2500,23 @@ function installEventListeners(): void {
   });
   for (const id of tuningInputIds) {
     tuningInputs[id]!.addEventListener('input', () => {
-      demoToken += 1;
+      cancelDemo();
       const key = tuningKeys[id];
-      applyMotionTuning({ [key]: Number(tuningInputs[id]!.value) / 100 });
+      applyMotionTuning({ ...motionTuning, [key]: Number(tuningInputs[id]!.value) / 100 });
       api.setLabel(
         'モーションを微調整',
-        `${tuningOutputs[id]!.closest('.tuning-item')?.querySelector('span span')?.textContent ?? 'パラメータ'}を${tuningInputs[id]!.value}%に設定しました。`,
+        `${tuningInputs[id].labels?.[0]?.querySelector('span:not(.field-head)')?.textContent ?? '動きの強さ'}を${tuningInputs[id]!.value}%に設定しました。`,
         Number(tuningInputs[id]!.value) / Number(tuningInputs[id]!.max),
       );
     });
   }
   advancedReset.addEventListener('click', () => {
-    demoToken += 1;
+    cancelDemo();
     resetAdvancedProfileParameters();
   });
   demoStart.addEventListener('click', () => { void runDemo(); });
   demoStop.addEventListener('click', () => {
-    demoToken += 1;
+    cancelDemo();
     api.setState(1, 0); syncControls(); selectMode('static');
     api.setLabel('停止しました', '自由に操作できます。', 0);
   });

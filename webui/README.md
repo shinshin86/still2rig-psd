@@ -50,7 +50,7 @@ browsing. Symlinks in output directories are not served.
 - Static, hair-motion, and full-body-plus-hair motion modes
 - One-click automatic motion check near the top of the controls
 - Calm, standard, and active motion presets
-- Detailed intensity, idle, breathing, wind, hair amplitude, softness, and
+- Independent idle body sway, head turns and breathing, plus overall intensity, wind, hair amplitude, softness and
   drag-inertia multipliers
 - Expandable advanced parameters for 34 internal baseline values, grouped into
   pose/body, eyes/brows, mouth, and hair/physics controls; each value has a
@@ -81,7 +81,7 @@ part in **重なりを直す** reveals it without changing the motion settings.
 ## Choose how a PSD moves
 
 In **動きを確認**, a new PSD opens with **Still2Rig PSD Runtime** selected under
-**動きの方式**. Select **全身＋髪** to see hair and clothing move at idle.
+**動きの方式**. In **待機モーション**, select **全身を動かす** for continuous playback. Adjust body sway, head turns and breathing independently, then select **止める** to stop.
 Choose **従来版（アニメ2.5Dリグ）** to compare the original motion.
 The shoulders, upper garment, loose fabric and hair tips respond to breathing
 and changes in direction. Adjust the hair and fabric response time, how much
@@ -194,11 +194,10 @@ npm run preview
 生成済みPSDを選ぶと、「保存先を開く」からFinder、エクスプローラー、またはLinuxの
 ファイルマネージャーで保存フォルダを開けます。手元から読み込んだPSDは、ブラウザが
 元の保存場所を開示しないため対象外です。
-初期表示はアバターの周囲に余白を取った90%倍率です。自動まばたきは、静止・髪揺れ・
-全身＋髪の各モーションとは独立してON/OFFできます。
+初期表示はアバターの周囲に余白を取った90%倍率です。自動まばたきは、待機モーションの再生・停止とは独立してON/OFFできます。
 
-「動きの強さを細かく調整」では、7項目の強さを変更できます。さらに「細かい設定」を
-開くと、顔や体の向き、目・眉、口、髪・物理の計34項目を、スライダーと数値入力で
+「待機モーション」で体の揺れ、顔の向きの変化、呼吸を調整できます。「動きの強さを細かく調整」では髪に当たる風や揺れ幅を変更できます。さらに「細かい設定」を
+開くと、顔や体の向き、目・眉、口、髪の揺れなどを、スライダーと数値入力で
 調整できます。「目・眉」の「笑い目」「頬の赤らみ」は0〜1で調整でき、最初の値は0です。
 対応する絵がPSDになければ操作できず、理由を表示します。これらの値は配信画面にも反映されます。
 「重なりを直す」で部分を選ぶと、その表情の絵を表示します。

@@ -172,6 +172,7 @@ export interface Anime25RigAvatar {
 
 export interface Anime25MotionTuning {
   idleScale: number;
+  idleHeadScale: number;
   breathScale: number;
   hairWindScale: number;
   hairAmplitudeScale: number;
@@ -181,6 +182,7 @@ export interface Anime25MotionTuning {
 
 export const DEFAULT_ANIME25_MOTION_TUNING: Readonly<Anime25MotionTuning> = {
   idleScale: 1,
+  idleHeadScale: 1,
   breathScale: 1,
   hairWindScale: 1,
   hairAmplitudeScale: 1,
@@ -1324,17 +1326,17 @@ function createRenderer(
 
     target.angleX +=
       idleIntensity *
-      motionTuning.idleScale *
+      motionTuning.idleHeadScale *
       IDLE_SWAY_SCALE *
       (0.13 * Math.sin(time * 0.42) + 0.05 * Math.sin(time * 1.13));
     target.angleY +=
-      idleIntensity * motionTuning.idleScale * IDLE_SWAY_SCALE * 0.08 * Math.sin(time * 0.31 + 1.7);
+      idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.08 * Math.sin(time * 0.31 + 1.7);
     target.angleZ +=
-      idleIntensity * motionTuning.idleScale * IDLE_SWAY_SCALE * 0.07 * Math.sin(time * 0.23 + 0.5);
+      idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.07 * Math.sin(time * 0.23 + 0.5);
     target.body +=
       idleIntensity * motionTuning.idleScale * IDLE_SWAY_SCALE * 0.1 * Math.sin(time * 0.19 + 2.1);
 
-    motion?.gaze(target, profile.parameters, trackingInput, idleIntensity * motionTuning.idleScale, time);
+    motion?.gaze(target, profile.parameters, trackingInput, idleIntensity * motionTuning.idleHeadScale, time);
     if (randomIntensity > 0 && now > nextRandom) {
       nextRandom = now + 1400 + Math.random() * 2600;
       randomTarget.ax = (Math.random() * 2 - 1) * 0.75;
@@ -1699,6 +1701,8 @@ function createRenderer(
     setMotionTuning(value: Partial<Anime25MotionTuning>) {
       motionTuning = {
         idleScale: clamp(value.idleScale ?? motionTuning.idleScale, 0, 1.5),
+        // Older callers set one idle scale for both the head and body.
+        idleHeadScale: clamp(value.idleHeadScale ?? value.idleScale ?? motionTuning.idleHeadScale, 0, 1.5),
         breathScale: clamp(value.breathScale ?? motionTuning.breathScale, 0, 1.5),
         hairWindScale: clamp(value.hairWindScale ?? motionTuning.hairWindScale, 0, 1.5),
         hairAmplitudeScale: clamp(
