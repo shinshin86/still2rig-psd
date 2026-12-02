@@ -377,9 +377,10 @@
             <h2 id="idle-heading">待機モーション</h2>
             <div class="button-row" role="group" aria-labelledby="idle-heading">
               <button type="button" data-mode="idle-physics" aria-pressed="false">全身を動かす</button>
-              <button type="button" data-mode="physics" aria-pressed="false">髪を揺らす</button>
+              <button type="button" data-mode="physics" aria-pressed="false" aria-describedby="hair-preview-note">髪を揺らす</button>
               <button type="button" data-mode="static" aria-pressed="true">止める</button>
             </div>
+            <p id="hair-preview-note" class="mode-note" hidden></p>
             <p class="mode-note">「全身を動かす」で連続再生します。バーを右に動かすほど、動きが大きくなります。</p>
             <div class="idle-sliders">
               <label class="tuning-item" for="idle-scale">
@@ -401,7 +402,7 @@
           </section>
           <div class="quick-check">
             <div class="field-head"><span>一通りの動作チェック</span></div>
-            <p class="quick-check-copy">口・まばたき・髪・全身の順で一度再生し、自動で終了します。</p>
+            <p class="quick-check-copy">口・まばたき・全身の動きを順に再生します。揺らせる髪があれば、髪の動きも確認できます。</p>
             <div class="demo-row">
               <button id="demo-start" type="button">動きを自動チェック</button>
               <button id="demo-stop" type="button" hidden>チェックを中止</button>

@@ -78,7 +78,7 @@ const eyeWhite = [249, 249, 249, 255];
 const eye = [44, 132, 156, 255];
 const line = [68, 36, 30, 255];
 
-const children = [
+let children = [
   makeLayer('back hair', (data) => ellipse(data, 128, 94, 99, 90, hairBack)),
   makeLayer('handwear', (data) => {
     rectangle(data, 48, 170, 82, 245, skin);
@@ -214,6 +214,9 @@ if (process.argv.includes('--dangling-parts')) {
   );
 }
 
+if (process.argv.includes('--without-hair')) {
+  children = children.filter(layer => layer.name !== 'back hair' && layer.name !== 'front hair');
+}
 const composite = imageData();
 for (const child of children) {
   for (let offset = 0; offset < child.imageData.data.length; offset += 4) {

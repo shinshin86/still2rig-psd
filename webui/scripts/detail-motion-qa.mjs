@@ -4,7 +4,7 @@ import { installFixedMotionClock } from './fixed-motion-clock.mjs';
 const channels = ['detailClothRoot', 'detailHairLag', 'detailClothLag', 'detailSkirt', 'detailGaze', 'detailHair', 'detailShoulder',
   'detailChest', 'detailCloth', 'detailAccessory'];
 
-export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixture }) {
+export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixture, noHairFixture }) {
   const context = await browser.newContext();
   await context.addInitScript(installFixedMotionClock, { fps: 60, seed: 17 });
   const page = await context.newPage();
@@ -65,9 +65,15 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
     return image && createHash('sha256').update(image).digest('hex');
   }
   try {
+    const hairButton = page.locator('[data-mode="physics"]');
+    const hairNote = page.locator('#hair-preview-note');
+    await load(noHairFixture);
+    const hairUnavailable = await hairButton.isDisabled() && await hairNote.isVisible() &&
+      await page.locator('[data-mode="idle-physics"]').isEnabled();
     const base = await frames(false);
     const full = await frames(true);
-    const checks = { detailNeutralMatchesOriginal: base[0] === full[0],
+    const checks = { hairPreviewRequiresStrands: hairUnavailable && await hairButton.isEnabled() && await hairNote.isHidden(),
+      detailNeutralMatchesOriginal: base[0] === full[0],
       detailChangesMovingPose: base[1] !== full[1] };
     Object.assign(checks, await page.evaluate(() => {
       const qa = window.rigQa;

@@ -162,7 +162,9 @@ async function checkPreview() {
   });
   const detailFixture = path.join(qaRoot, 'detail-parts.psd');
   await runNode(path.join(webuiRoot, 'scripts', 'generate-fixture.mjs'), [detailFixture, '--dangling-parts', '--conversation-mouths']);
-  const detail = await runDetailMotionQa({ browser, baseUrl, fixture: detailFixture, otherFixture: fixtureFile });
+  const noHairFixture = path.join(qaRoot, 'no-hair-parts.psd');
+  await runNode(path.join(webuiRoot, 'scripts', 'generate-fixture.mjs'), [noHairFixture, '--without-hair']);
+  const detail = await runDetailMotionQa({ browser, baseUrl, fixture: detailFixture, otherFixture: fixtureFile, noHairFixture });
   if (process.argv.includes('--detail-motion')) {
     await fs.writeFile(path.join(qaRoot, 'detail-motion.json'), JSON.stringify(detail, null, 2));
     console.log(JSON.stringify(detail, null, 2));

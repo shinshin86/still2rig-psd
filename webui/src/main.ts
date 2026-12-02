@@ -219,6 +219,8 @@ const zoomControl = requireElement<HTMLInputElement>('#zoom-control');
 const zoomValue = requireElement<HTMLOutputElement>('#zoom-value');
 const viewReset = requireElement<HTMLButtonElement>('#view-reset');
 const modeButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
+const hairModeButton = requireElement<HTMLButtonElement>('[data-mode="physics"]');
+const hairPreviewNote = requireElement<HTMLElement>('#hair-preview-note');
 const presetButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-motion-preset]')];
 const lookButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-look]')];
 const pointerLook = requireElement<HTMLInputElement>('#pointer-look');
@@ -1566,7 +1568,7 @@ async function runDemo(): Promise<void> {
   const token = ++demoToken;
   demoStop.hidden = false;
   selectMode('static');
-  api.setLabel('動きを自動チェック', '口 → まばたき → 髪揺れ → 全身の待機モーション', 0.05);
+  api.setLabel('動きを自動チェック', '口の開閉を確認中', 0.05);
   for (let cycle = 0; cycle < 2 && token === demoToken; cycle += 1) {
     for (let step = 0; step <= 10 && token === demoToken; step += 1) { api.setState(1, step / 10); syncControls(); await delay(55); }
     for (let step = 9; step >= 0 && token === demoToken; step -= 1) { api.setState(1, step / 10); syncControls(); await delay(55); }
@@ -1579,8 +1581,14 @@ async function runDemo(): Promise<void> {
     for (let step = 1; step <= 10 && token === demoToken; step += 1) { api.setState(step / 10, 0); syncControls(); await delay(42); }
   }
   if (token !== demoToken) return;
-  api.setState(1, 0); syncControls(); selectMode('physics'); api.setLabel('動きを自動チェック', '髪揺れを確認中', 0.62); await delay(3500);
-  if (token !== demoToken) return;
+  api.setState(1, 0);
+  syncControls();
+  if (!hairModeButton.disabled) {
+    selectMode('physics');
+    api.setLabel('動きを自動チェック', '髪揺れを確認中', 0.62);
+    await delay(3500);
+    if (token !== demoToken) return;
+  }
   selectMode('idle-physics'); api.setLabel('動きを自動チェック', '全身の待機モーションを確認中', 0.82); await delay(5000);
   if (token !== demoToken) return;
   demoStop.hidden = true;
@@ -1787,6 +1795,9 @@ async function activatePsd(
   modelNode.textContent = fileName;
   document.body.dataset.avatarReady = 'true';
   setAvatarControlsDisabled(false);
+  hairModeButton.disabled = detection.summary.strandCount === 0;
+  hairPreviewNote.textContent = hairModeButton.disabled ? 'このPSDでは、個別に揺らせる髪のパーツが見つかりませんでした。' : '';
+  hairPreviewNote.hidden = !hairModeButton.disabled;
   currentMode = 'static';
   if (workspaceMode === 'layers') {
     avatar.setMotionEnabled(false);
