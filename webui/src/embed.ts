@@ -1,4 +1,4 @@
-import { createDefaultPsdMotionProfile, PSD_MOTION_PARAMETER_DEFINITIONS } from './psdMotionProfile';
+import { createDefaultPsdMotionProfile, DEFAULT_AVATAR_RUNTIME, PSD_MOTION_PARAMETER_DEFINITIONS } from './psdMotionProfile';
 import { installPointerLook } from './pointerLook';
 import { detectAnime25RigFromBuffer } from './rig/anime25Rig';
 import { createAvatarRuntime } from './rig/avatarRuntime';
@@ -32,10 +32,8 @@ async function showAvatar() {
   }
 
   try {
-    const kind = query.get('runtime') === 'original' ? 'original' : 'extended';
-    const profile = createDefaultPsdMotionProfile();
-    profile.runtimeKind = kind;
-    profile.parameters.detailMotion = kind === 'extended' ? 1 : 0;
+    const kind = query.get('runtime') === 'original' ? 'original' : DEFAULT_AVATAR_RUNTIME;
+    const profile = createDefaultPsdMotionProfile(kind);
     if (kind === 'extended') {
       for (const { key, group, min, max } of PSD_MOTION_PARAMETER_DEFINITIONS) {
         if (group !== 'pose') continue;

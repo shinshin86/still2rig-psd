@@ -1,14 +1,14 @@
 import { detectAnime25RigFromBuffer, type Anime25RigResult } from './rig/anime25Rig';
 import type { Anime25RigAvatar } from './rig/anime25Renderer';
 import { createAvatarRuntime, type AvatarRuntimeKind } from './rig/avatarRuntime';
-import { createDefaultPsdMotionProfile } from './psdMotionProfile';
+import { createDefaultPsdMotionProfile, DEFAULT_AVATAR_RUNTIME } from './psdMotionProfile';
 import { inspectEditablePsd } from './psdLayerEditor';
 import { parseLayerOrder, parseLiveState, type LiveSettings, type LiveState } from './live/protocol.mjs';
 
 let canvas = document.querySelector<HTMLCanvasElement>('#avatar')!;
 const error = document.querySelector<HTMLElement>('#error')!;
 const query = new URLSearchParams(location.search);
-let requestedRuntime: AvatarRuntimeKind = query.get('runtime') === 'extended' ? 'extended' : 'original';
+let requestedRuntime: AvatarRuntimeKind = query.get('runtime') === 'original' ? 'original' : DEFAULT_AVATAR_RUNTIME;
 const psd = query.get('psd') ?? '';
 const background = query.get('bg') ?? 'transparent';
 const backgroundColor = background === 'green' ? '#00ff00' : background === 'blue' ? '#0000ff' : /^#[a-f\d]{6}$/i.test(background) ? background : 'transparent';
@@ -77,9 +77,7 @@ window.streamQa = { state: () => ({ ready, runtimeKind: avatar?.runtimeKind ?? n
 
 function applySettings(settings: LiveSettings | undefined, waiting: boolean, target = avatar) {
   if (!target) return;
-  const profile = createDefaultPsdMotionProfile();
-  profile.runtimeKind = target.runtimeKind;
-  profile.parameters.detailMotion = target.runtimeKind === 'extended' ? 1 : 0;
+  const profile = createDefaultPsdMotionProfile(target.runtimeKind);
   Object.assign(profile.parameters, settings?.parameters, settings ? { eyeOpenL: settings.eyeOpen, eyeOpenR: settings.eyeOpen, mouthOpen: 0 } : {});
   profile.automation = {
     idle: waiting || settings?.mode === 'idle-physics', randomMotion: false,

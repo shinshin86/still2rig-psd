@@ -80,10 +80,9 @@ part in **重なりを直す** reveals it without changing the motion settings.
 
 ## Choose how a PSD moves
 
-In **動きを確認**, use **動きの方式** to choose **従来版（アニメ2.5Dリグ）**
-for the original motion or **拡張版（髪・服・体の揺れ）** for detailed motion.
-The local preview opens a new PSD in the original mode. Switching to the
-extended mode enables secondary motion. Select **全身＋髪** to see it at idle.
+In **動きを確認**, a new PSD opens with **Still2Rig PSD Runtime** selected under
+**動きの方式**. Select **全身＋髪** to see hair and clothing move at idle.
+Choose **従来版（アニメ2.5Dリグ）** to compare the original motion.
 The shoulders, upper garment, loose fabric and hair tips respond to breathing
 and changes in direction. Adjust the hair and fabric response time, how much
 fabric stays attached at the shoulder or waist, and each region's strength under detailed

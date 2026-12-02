@@ -1,0 +1,48 @@
+# Still2Rig PSD Runtime
+
+Animate a layered Still2Rig PSD on an HTML canvas using the same motion code as
+the WebUI. The browser ES module bundles the PSD reader, the Anime2.5DRig-derived
+rigger, and the Still2Rig renderer.
+
+## Use the browser module
+
+Run `npm run runtime:build` at the repository root. Copy `runtime/dist/`
+(including `licenses/`) to your site, then serve this page and a compatible PSD
+over HTTP. The browser needs WebGL. The canvas takes its resolution from the PSD.
+
+```html
+<canvas id="avatar" style="width: 320px; max-width: 100%; height: auto"></canvas>
+<script type="module">
+  import { loadAvatar } from './dist/index.js';
+
+  const response = await fetch('./character.psd');
+  if (!response.ok) throw new Error('Could not load character.psd');
+  const avatar = await loadAvatar(document.querySelector('#avatar'), await response.arrayBuffer());
+  window.addEventListener('pagehide', event => {
+    if (!event.persisted) avatar.dispose();
+  });
+</script>
+```
+
+`loadAvatar` starts idle motion and automatic blinking. It rejects if the PSD
+cannot be read, lacks a face layer, or WebGL is unavailable. Use a separate
+canvas for each active avatar. Call `dispose()` when removing or replacing one.
+
+| Method | Input |
+| --- | --- |
+| `setLookTarget({ x, y })` | Normalized coordinates from −1 to 1. Pass `null` to release the target. |
+| `setTrackingInput(pose, weight)` | Supply head, body, eye or mouth values and a blend weight from 0 to 1. Pass `null, 0` to release tracking. |
+| `setVoiceMouth(openness)` | A mouth opening from 0 to 1. Pass `null` to release voice input. |
+
+## Install a local package
+
+From the repository root, run `npm pack --workspace still2rig-psd-runtime`.
+Install the resulting tarball in your application and import
+`loadAvatar` from `still2rig-psd-runtime`. TypeScript declarations are included.
+
+## License
+
+Still2Rig PSD Runtime is distributed under the MIT License. Its rigger and
+renderer derive from [Anime2.5DRig](https://github.com/852wa/Anime2.5DRig),
+Copyright (c) 2026 hakoniwa, MIT License. Redistribute the license files in
+`dist/licenses/` with the module.

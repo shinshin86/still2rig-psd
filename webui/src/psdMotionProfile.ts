@@ -619,8 +619,10 @@ export function normalizePsdMotionProfile(value: unknown): PsdMotionProfile {
   };
 }
 
-export function createDefaultPsdMotionProfile(): PsdMotionProfile {
-  return normalizePsdMotionProfile({});
+export const DEFAULT_AVATAR_RUNTIME = 'extended' as const;
+
+export function createDefaultPsdMotionProfile(kind: AvatarRuntimeKind = DEFAULT_AVATAR_RUNTIME): PsdMotionProfile {
+  return normalizePsdMotionProfile({ runtimeKind: kind, parameters: { detailMotion: kind === 'extended' ? 1 : 0 } });
 }
 
 export function createPsdMotionProfileRuntime(initial?: unknown) {

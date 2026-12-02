@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 
 import { defineConfig } from 'vite';
+import { licenseNotices } from './build/license-notices.mjs';
 import { liveRelayPlugin } from './server/live-relay.mjs';
 import { expressionRemotePlugin } from './server/expression-remote.mjs';
 import { createRequire } from 'node:module';
@@ -262,21 +263,7 @@ export default defineConfig({
   build: {
     license: { fileName: 'licenses/dependencies.md' },
     rolldownOptions: {
-      plugins: [{
-        name: 'embed-license-notices',
-        generateBundle() {
-          for (const [fileName, source] of [
-            ['licenses/Still2Rig-PSD.txt', path.join(repositoryRoot, 'LICENSE')],
-            ['licenses/Anime2.5DRig.txt', path.join(import.meta.dirname, 'third-party', 'Anime2.5DRig-LICENSE.txt')],
-            ['licenses/pako-zlib.txt', path.join(import.meta.dirname, 'third-party', 'pako-zlib-LICENSE.txt')],
-            ['licenses/jpeg-decoder-NOTICE.txt', path.join(import.meta.dirname, 'third-party', 'jpeg-decoder-NOTICE.txt')],
-            ['licenses/Apache-2.0.txt', path.join(import.meta.dirname, 'third-party', 'Apache-2.0.txt')],
-            ['licenses/browser-helpers.txt', path.join(import.meta.dirname, 'third-party', 'browser-helpers-LICENSE.txt')],
-          ]) {
-            this.emitFile({ type: 'asset', fileName, source: fs.readFileSync(source, 'utf8') });
-          }
-        },
-      }],
+      plugins: [licenseNotices()],
       input: {
         main: path.join(import.meta.dirname, 'index.html'),
         stream: path.join(import.meta.dirname, 'stream.html'),

@@ -1,0 +1,24 @@
+{
+  "name": "still2rig-psd-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Browser runtime for animating layered Still2Rig PSD avatars.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "types": "./index.d.ts",
+  "files": ["dist", "index.d.ts"],
+  "scripts": {
+    "build": "tsc --noEmit -p ../webui/tsconfig.json && vite build",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "typescript": "7.0.2",
+    "vite": "8.2.2"
+  },
+  "license": "MIT"
+}

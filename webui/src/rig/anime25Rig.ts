@@ -126,8 +126,8 @@ export function isAnime25RigUsable(summary: Anime25RigSummary): boolean {
 export async function detectAnime25RigFromBuffer(
   buffer: ArrayBuffer,
   layerOrder?: readonly string[] | null,
+  rigger: Anime25Rigger | null = getRigger(),
 ): Promise<Anime25RigDetection> {
-  const rigger = getRigger();
   if (!rigger) {
     return {
       mode: 'static',

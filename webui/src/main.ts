@@ -20,6 +20,7 @@ import {
 } from './rig/anime25Renderer';
 import {
   createDefaultPsdMotionProfile,
+  DEFAULT_AVATAR_RUNTIME,
   isExtendedMotionGroup,
   readStoredPsdMotionProfile, saveStoredPsdMotionProfile, sha256Hex,
   DEFAULT_PSD_MOTION_PARAMETERS,
@@ -283,7 +284,7 @@ let motionTuning: UiMotionTuning = {
   intensity: 1,
   ...DEFAULT_ANIME25_MOTION_TUNING,
 };
-let profileParameters: PsdMotionParameters = { ...DEFAULT_PSD_MOTION_PARAMETERS };
+let profileParameters: PsdMotionParameters = createDefaultPsdMotionProfile().parameters;
 let viewOffsetX = 0;
 let viewOffsetY = 0;
 const DEFAULT_VIEW_SCALE = 0.9;
@@ -559,7 +560,7 @@ function resetAdvancedProfileParameters(): void {
   stopExpressionTransition();
   avatar?.setEyeExpressionTarget(null);
   syncExpressionSelection('neutral');
-  profileParameters = { ...DEFAULT_PSD_MOTION_PARAMETERS };
+  profileParameters = createDefaultPsdMotionProfile(avatar?.runtimeKind).parameters;
   for (const name of advancedControls.keys()) syncAdvancedParameterControl(name);
   applyAvatarMotionMode(currentMode);
   api.setLabel('細かい設定を元に戻しました', 'すべて最初の値に戻しました。', 0);
@@ -640,7 +641,7 @@ function createAdvancedParameterControls(): void {
     details.append(summary, grid);
     advancedParameterGroups.append(details);
   }
-  syncRuntimeControls('original');
+  syncRuntimeControls(DEFAULT_AVATAR_RUNTIME);
 }
 
 function clampValue(value: number, min: number, max: number): number {
@@ -1728,7 +1729,7 @@ async function activatePsd(
     throw new Error(detection.reason || 'Anime2.5リグとして利用できないPSDです。');
   }
 
-  let kind = avatar?.runtimeKind ?? 'original';
+  let kind = avatar?.runtimeKind ?? DEFAULT_AVATAR_RUNTIME;
   if (!options.editorRefresh) {
     const hash = await sha256Hex(buffer).catch(() => '');
     if (token !== loadToken) return;
@@ -2151,7 +2152,7 @@ function installEventListeners(): void {
     const storage = detailStorage();
     const saved = readStoredPsdMotionProfile(storage, detailModelHash);
     if (saved.ok) {
-      saved.profile.runtimeKind = avatar?.runtimeKind ?? 'original';
+      saved.profile.runtimeKind = avatar?.runtimeKind ?? DEFAULT_AVATAR_RUNTIME;
       for (const { key } of extendedDefinitions) saved.profile.parameters[key] = profileParameters[key];
     }
     const ok = saved.ok && saveStoredPsdMotionProfile(storage, detailModelHash, saved.profile).ok;
@@ -2198,7 +2199,7 @@ function installEventListeners(): void {
     level: setVoiceMouth,
     active(active) { voiceActive = active; setCameraConflicts(cameraActive); if (active) livePublisher?.enable(); },
   });
-  streamControls = installStreamControls(() => activeGeneratedPsdId, () => livePublisher?.enable(), () => avatar?.runtimeKind ?? 'original');
+  streamControls = installStreamControls(() => activeGeneratedPsdId, () => livePublisher?.enable(), () => avatar?.runtimeKind ?? DEFAULT_AVATAR_RUNTIME);
   livePublisher = createLivePublisher(() => {
     advanceExpression(performance.now());
     return activeGeneratedPsdId && avatar ? {

@@ -83,14 +83,17 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
     });
     await load(otherFixture);
     const other = await page.evaluate(() => ({
-      value: window.rigQa.getProfileParameters().detailMotion,
+      runtime: window.rigQa.getRuntimeKind(),
+      detail: window.rigQa.getProfileParameters().detailMotion,
+      clothRoot: window.rigQa.getProfileParameters().detailClothRoot,
       accessoryDisabled: document.querySelector('#parameter-detailAccessory').disabled,
       rootDisabled: document.querySelector('#parameter-detailOrnamentRoot').disabled,
       root: window.rigQa.getProfileParameters().detailOrnamentRoot,
     }));
     await load(fixture);
     const saved = await page.evaluate(() => window.rigQa.getProfileParameters());
-    checks.detailSavedForMatchingPsd = other.value === 0 && saved.detailMotion === 1 && saved.detailClothRoot === .38;
+    checks.freshPsdUsesStill2Rig = other.runtime === 'extended' && other.detail === 1;
+    checks.detailSavedForMatchingPsd = other.clothRoot !== .38 && saved.detailMotion === 1 && saved.detailClothRoot === .38;
     checks.weightShiftSavedForMatchingPsd = saved.weightShift === -.65 && saved.weightShiftFollow === .25;
     checks.weightShiftControlAvailable = await page.locator('#parameter-weightShift').isEnabled();
     checks.detailRequiresAccessoryArtwork = other.accessoryDisabled;
