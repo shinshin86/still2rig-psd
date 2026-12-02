@@ -79,3 +79,10 @@ test('the relay clamps balance controls and ignores retired arm poses from older
   value.settings.parameters.weightShift = Infinity;
   assert.throws(() => parseLiveState(value));
 });
+
+test('camera lean stays distinct from an explicit torso command in the stream', () => {
+  const sample = { ...state(), input: { angleX: .8, estimatedBody: .2 } };
+  assert.deepEqual(parseLiveState(sample).input, sample.input);
+  sample.input.body = 0;
+  assert.equal(parseLiveState(sample).input.body, 0);
+});

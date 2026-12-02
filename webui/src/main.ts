@@ -9,7 +9,6 @@ import { installStreamControls } from './live/controls';
 import { installExpressionRemoteControls } from './live/expressionRemote';
 import { createExpressionTransition } from './expressionTransition.mjs';
 import { installCameraControls } from './tracking/controls';
-import type { TrackingInput } from './tracking/pose.mjs';
 import { detectAnime25RigFromBuffer, type Anime25RigResult } from './rig/anime25Rig';
 import { createAvatarRuntime, type AvatarRuntimeKind } from './rig/avatarRuntime';
 import { installPointerLook } from './pointerLook';
@@ -17,6 +16,7 @@ import {
   DEFAULT_ANIME25_MOTION_TUNING,
   type Anime25MotionTuning,
   type Anime25RigAvatar,
+  type AvatarTrackingInput,
 } from './rig/anime25Renderer';
 import {
   createDefaultPsdMotionProfile,
@@ -65,7 +65,7 @@ interface RigQaApi {
   getMouthState: () => ReturnType<Anime25RigAvatar['getMouthState']> | null;
   getVoiceState: () => { state: string; active: boolean; liveTracks: number };
   setLiveEnabled: (enabled: boolean) => void;
-  setTrackingInput: (input: Partial<TrackingInput> | null, weight: number) => void;
+  setTrackingInput: (input: AvatarTrackingInput | null, weight: number) => void;
   getCameraState: () => { state: string; active: boolean; liveTracks: number };
   ready: boolean;
   error: string | null;
@@ -269,7 +269,7 @@ let cameraActive = false;
 let voiceControls: ReturnType<typeof installVoiceControls> | null = null;
 let voiceActive = false;
 let voiceMouth: number | null = null;
-let liveInput: Partial<TrackingInput> | null = null;
+let liveInput: AvatarTrackingInput | null = null;
 let liveWeight = 0;
 let liveLookTarget: { x: number; y: number } | null = null;
 let livePublisher: ReturnType<typeof createLivePublisher> | null = null;
@@ -2216,11 +2216,11 @@ function installEventListeners(): void {
   }
   cameraControls = installCameraControls({
     input(input, weight) {
-      // The face tracker estimates body from head rotation. Let the shoulders
-      // follow the gaze when enabled, while keeping every measured head axis.
-      if (input && avatar?.runtimeKind === 'extended' && profileParameters.conversationMotion) {
+      if (input && avatar?.runtimeKind === 'extended') {
         const { body, ...measured } = input;
-        api.setTrackingInput(measured, weight);
+        // Conversation motion already supplies lean. Otherwise retain the webcam
+        // estimate for balance, while the shoulder turn follows the measured head.
+        api.setTrackingInput(profileParameters.conversationMotion ? measured : { ...measured, estimatedBody: body }, weight);
       } else api.setTrackingInput(input, weight);
     },
     active(active) { setCameraConflicts(active); if (active) livePublisher?.enable(); },

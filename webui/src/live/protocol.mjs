@@ -1,7 +1,7 @@
 const unit = [0, 1];
 const signed = [-1, 1];
 export const trackingRanges = Object.fromEntries([
-  ...['angleX', 'angleY', 'angleZ', 'body', 'eyeX', 'eyeY', 'mouthForm', 'brow'].map(key => [key, signed]),
+  ...['angleX', 'angleY', 'angleZ', 'body', 'estimatedBody', 'eyeX', 'eyeY', 'mouthForm', 'brow'].map(key => [key, signed]),
   ...['eyeOpenL', 'eyeOpenR', 'mouthOpen'].map(key => [key, unit]),
 ]);
 const parameterRanges = {

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { measureBody, projectJoint, solveBodyPose } from '../webui/src/rig/bodyGeometry.mjs';
+import { measureBody, projectJoint, solveBodyPose, turnAllowance } from '../webui/src/rig/bodyGeometry.mjs';
+
+import { advanceShoulders, shoulderWeights } from '../webui/src/rig/shoulderTurn.mjs';
 
 function layer(bn, x, y, w, h, ink = () => true) {
   const data = new Uint8ClampedArray(w * h * 4);
@@ -74,4 +76,68 @@ test('neutral is exact and joint projection stays continuous and upright through
     if (previous) assert.ok(Math.hypot(mouth[0] - previous[0], mouth[1] - previous[1]) < .25);
     previous = mouth;
   }
+});
+
+test('directional travel reflects gained and lost coverage on painted crown contacts', () => {
+  // A thin lock has backing to its left and immediately below it.
+  const front = layer('front hair', 48, 20, 5, 6);
+  const backing = layer('back hair', 35, 20, 18, 15);
+  const { limits } = measureBody([face, front, backing], anchors);
+  assert.equal(limits[4], 1);
+  assert.equal(limits[2], 1);
+  assert.ok(limits[0] < .75 && limits[6] < .85);
+  assert.ok(limits[7] < 1);
+  assert.deepEqual(measureBody([face, { ...front, synthetic: true }, backing], anchors).limits, Array(8).fill(1));
+});
+
+test('travel stays monotone through the soft limit and continuous across directional sectors', () => {
+  const body = { ...geometry, limits: [.35, .65, 1, .8, .9, .6, .4, .25] };
+  assert.equal(turnAllowance(body, .05, -.05), 1);
+  assert.equal(turnAllowance(body, 0, -1), 1);
+  for (let direction = 0; direction < 360; direction += 15) {
+    const angle = direction * Math.PI / 180;
+    let previous = 0;
+    for (let n = 0; n <= 100; n++) {
+      const x = Math.cos(angle) * n / 100, y = Math.sin(angle) * n / 100;
+      const actual = Math.hypot(x, y) * turnAllowance(body, x, y);
+      assert.ok(actual >= previous - 1e-12);
+      previous = actual;
+    }
+  }
+  for (let sector = 0; sector < 8; sector++) {
+    const at = angle => turnAllowance(body, Math.cos(angle), Math.sin(angle));
+    assert.ok(Math.abs(at(sector * Math.PI / 4 - 1e-6) - at(sector * Math.PI / 4 + 1e-6)) < 1e-5);
+  }
+});
+
+test('painted shoulders require support on both sides and protect the outer sleeve and waist', () => {
+  const leftOnly = layer('topwear', 0, 115, 57, 80);
+  assert.equal(measureBody([face, neck, leftOnly], anchors).shoulders, null);
+  const shirt = layer('topwear', -10, 115, 120, 100);
+  const support = measureBody([face, neck, shirt], anchors).shoulders;
+  assert.ok(support);
+  const { x, y, left, right, length } = support;
+  const center = shoulderWeights(support, x, y, false);
+  assert.ok(center[0] > 0 && center[1] === 0);
+  assert.deepEqual(shoulderWeights(support, x - left, y + 3, false), [0, -0]);
+  assert.deepEqual(shoulderWeights(support, x + right, y + 3, false), [0, 0]);
+  assert.deepEqual(shoulderWeights(support, x, y + length, false), [0, 0]);
+  assert.deepEqual(shoulderWeights(support, x - left, y - 100, true), center);
+});
+
+test('shoulders settle across reversals, explicit body commands and different frame rates', () => {
+  const simulate = (fps, yaw, body, authority) => {
+    const state = { turn: 0, velocity: 0 };
+    for (let i = 0; i < fps; i++) advanceShoulders(state, yaw, body, authority, 1 / fps);
+    return state;
+  };
+  const turn = simulate(30, .9, 0, 0);
+  assert.ok(turn.turn > .8 && simulate(30, .2, 0, 0).turn < .1);
+  assert.ok(Math.abs(simulate(60, .9, 0, 0).turn - turn.turn) < 1e-8);
+  assert.equal(simulate(30, .9, 0, 1).turn, 0);
+  assert.ok(simulate(30, .9, -.5, 1).turn < -.49);
+  advanceShoulders(turn, -.9, 0, 0, 1 / 60);
+  assert.ok(turn.turn > .7 && turn.velocity < 0);
+  for (let n = 0; n < 120; n++) advanceShoulders(turn, 0, 0, 0, 1 / 60);
+  assert.ok(Math.abs(turn.turn) < 1e-8 && Math.abs(turn.velocity) < 1e-7);
 });
