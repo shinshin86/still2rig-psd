@@ -23,12 +23,12 @@ export class ExtendedAvatarMotion {
     this.conversation = createConversationState();
   }
 
-  balance(target: PsdMotionParameters, tracking: Tracking, trackingWeight: number, idle: number, time: number) {
+  balance(target: PsdMotionParameters, tracking: Tracking, trackingWeight: number, idleBody: number) {
     const follow = target.detailMotion * target.weightShiftFollow;
     if (!follow) return;
     // A camera body estimate replaces the idle rhythm as tracking gains confidence.
     const confidence = tracking?.body === undefined ? 0 : trackingWeight;
-    const idleShift = idle * .30 * Math.sin(time * .43);
+    const idleShift = idleBody * .85;
     const shift = idleShift * (1 - confidence) + (tracking?.body ?? 0) * confidence;
     target.weightShift = clamp(target.weightShift + shift * follow * (1 - Math.abs(target.weightShift)));
   }

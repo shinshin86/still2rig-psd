@@ -1333,8 +1333,10 @@ function createRenderer(
       idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.08 * Math.sin(time * 0.31 + 1.7);
     target.angleZ +=
       idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.07 * Math.sin(time * 0.23 + 0.5);
-    target.body +=
-      idleIntensity * motionTuning.idleScale * IDLE_SWAY_SCALE * 0.1 * Math.sin(time * 0.19 + 2.1);
+    // In the extended pose the torso leans toward the side taking the weight.
+    const idleBody = idleIntensity * motionTuning.idleScale *
+      (motion ? Math.sin(time * .64) : Math.sin(time * .19 + 2.1));
+    target.body += idleBody * (motion ? .55 : IDLE_SWAY_SCALE * .1);
 
     motion?.gaze(target, profile.parameters, trackingInput, idleIntensity * motionTuning.idleHeadScale, time);
     if (randomIntensity > 0 && now > nextRandom) {
@@ -1403,7 +1405,7 @@ function createRenderer(
     if (voiceMouth !== null) target.mouthOpen = Math.max(target.mouthOpen, voiceMouth);
     if (!weightSupport) target.weightShift = 0;
     else if (motionEnabled && motion) {
-      motion.balance(target, trackingInput, trackingWeight, idleIntensity * motionTuning.idleScale, time);
+      motion.balance(target, trackingInput, trackingWeight, idleBody);
     }
     const trackingLipWidth = motion?.lipWidth(target, profile.parameters, trackingInput, trackingWeight, mouthContours) ?? false;
     for (const key of Object.keys(current) as (keyof MotionParams)[]) {
