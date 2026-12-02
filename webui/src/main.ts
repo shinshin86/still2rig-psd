@@ -1414,7 +1414,7 @@ function applyMotionTuning(
     hairAmplitudeScale: clampValue(
       value.hairAmplitudeScale ?? motionTuning.hairAmplitudeScale,
       0,
-      1.5,
+      2,
     ),
     hairSoftnessScale: clampValue(
       value.hairSoftnessScale ?? motionTuning.hairSoftnessScale,

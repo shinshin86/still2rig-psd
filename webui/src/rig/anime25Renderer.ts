@@ -1714,7 +1714,7 @@ function createRenderer(
         hairAmplitudeScale: clamp(
           value.hairAmplitudeScale ?? motionTuning.hairAmplitudeScale,
           0,
-          1.5,
+          2,
         ),
         hairSoftnessScale: clamp(
           value.hairSoftnessScale ?? motionTuning.hairSoftnessScale,

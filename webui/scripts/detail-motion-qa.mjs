@@ -102,10 +102,12 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
     await hairButton.click();
     checks.hairPreviewAmplitudeControl = await hairSlider.isVisible() && await hairSlider.isEnabled() &&
       await hairSlider.evaluate(slider => {
+        if (slider.valueAsNumber !== 100 || slider.valueAsNumber !== (Number(slider.min) + Number(slider.max)) / 2) return false;
         const sample = (percent, ms) => {
           slider.value = String(percent);
           slider.dispatchEvent(new Event('input', { bubbles: true }));
-          globalThis.__motionQaClock.advance(ms);
+          if (ms === 0) globalThis.__motionQaClock.flush();
+          else globalThis.__motionQaClock.advance(ms);
           return document.querySelector('#rig-canvas').toDataURL();
         };
         const still = sample(0, 800);
@@ -113,8 +115,9 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
         const left = sample(100, 3200);
         const right = sample(100, 1600);
         const wider = sample(150, 3200);
-        return left !== still && left !== right && wider !== right &&
-          document.querySelector('#hair-amplitude-scale-value').value === '150%' && still === sample(0, 1600);
+        const maximum = sample(200, 0);
+        return left !== still && left !== right && wider !== right && maximum !== wider &&
+          document.querySelector('#hair-amplitude-scale-value').value === '200%' && still === sample(0, 1600);
       });
     for (const key of channels) {
       const muted = await frames(true, key);
