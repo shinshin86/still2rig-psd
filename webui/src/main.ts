@@ -1796,6 +1796,7 @@ async function activatePsd(
   document.body.dataset.avatarReady = 'true';
   setAvatarControlsDisabled(false);
   hairModeButton.disabled = detection.summary.strandCount === 0;
+  tuningInputs['hair-amplitude-scale'].disabled = hairModeButton.disabled;
   hairPreviewNote.textContent = hairModeButton.disabled ? 'このPSDでは、個別に揺らせる髪のパーツが見つかりませんでした。' : '';
   hairPreviewNote.hidden = !hairModeButton.disabled;
   currentMode = 'static';

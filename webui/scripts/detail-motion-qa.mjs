@@ -67,9 +67,10 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
   try {
     const hairButton = page.locator('[data-mode="physics"]');
     const hairNote = page.locator('#hair-preview-note');
+    const hairSlider = page.locator('#idle-preview #hair-amplitude-scale');
     await load(noHairFixture);
     const hairUnavailable = await hairButton.isDisabled() && await hairNote.isVisible() &&
-      await page.locator('[data-mode="idle-physics"]').isEnabled();
+      await hairSlider.isDisabled() && await page.locator('[data-mode="idle-physics"]').isEnabled();
     const base = await frames(false);
     const full = await frames(true);
     const checks = { hairPreviewRequiresStrands: hairUnavailable && await hairButton.isEnabled() && await hairNote.isHidden(),
@@ -96,6 +97,25 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
       idleFrames.push(await idlePreviewFrame(body, head));
     }
     checks.independentIdleHeadAndBody = idleFrames.every(Boolean) && new Set(idleFrames).size === 3;
+    await load(fixture);
+    await page.evaluate(() => window.rigQa.setAutoBlink(false));
+    await hairButton.click();
+    checks.hairPreviewAmplitudeControl = await hairSlider.isVisible() && await hairSlider.isEnabled() &&
+      await hairSlider.evaluate(slider => {
+        const sample = (percent, ms) => {
+          slider.value = String(percent);
+          slider.dispatchEvent(new Event('input', { bubbles: true }));
+          globalThis.__motionQaClock.advance(ms);
+          return document.querySelector('#rig-canvas').toDataURL();
+        };
+        const still = sample(0, 800);
+        if (still !== sample(0, 1600)) return false;
+        const left = sample(100, 3200);
+        const right = sample(100, 1600);
+        const wider = sample(150, 3200);
+        return left !== still && left !== right && wider !== right &&
+          document.querySelector('#hair-amplitude-scale-value').value === '150%' && still === sample(0, 1600);
+      });
     for (const key of channels) {
       const muted = await frames(true, key);
       checks[key + 'ReachesPixels'] = full.slice(1).some((pose, i) => pose !== muted[i + 1]);

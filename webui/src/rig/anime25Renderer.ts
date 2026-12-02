@@ -927,7 +927,8 @@ function createRenderer(
     const part = layer.detailPart;
     const isFrontHair = layer.bn === 'front hair';
     const hairAmplitude = isFrontHair ? params.fhAmp : params.physAmp;
-    const tipGain = 3 * hairAmplitude / (2 + hairAmplitude);
+    const scaledAmplitude = hairAmplitude * motionTuning.hairAmplitudeScale;
+    const tipGain = 3 * scaledAmplitude / (2 + hairAmplitude);
     const followMix = part === 'hair' ? detail * params.detailHair : 0;
     const centerX = layer.x + layer.w / 2;
     const centerY = layer.y + layer.h / 2;
@@ -1217,8 +1218,7 @@ function createRenderer(
           : layer.su[vertex];
         const amplitude =
           u ** (isFrontHair ? 1.8 : 2.1) *
-          (isFrontHair ? params.fhAmp : params.physAmp) *
-          HAIR_PHYSICS_SCALE;
+          scaledAmplitude * HAIR_PHYSICS_SCALE;
         const softMix = u ** 1.2 * (isFrontHair ? params.fhSoft : params.soft);
         let dx = 0;
         let tipDisplacement = 0;
@@ -1293,7 +1293,7 @@ function createRenderer(
     }
 
     if (!layer.hairLimitReference && layer.bn.includes('hair') && layer.spr?.length &&
-        (params.physAmp || params.fhAmp || params.bangL || params.bangC || params.bangR)) {
+        (scaledAmplitude || params.bangL || params.bangC || params.bangR)) {
       const reference = { ...layer, hairLimitReference: true,
         cur: new Float32Array(layer.cur.length),
         inkVisibility: new Float32Array(layer.inkVisibility.length),
@@ -1453,9 +1453,9 @@ function createRenderer(
       0.72,
     );
     const effectivePhysics = Math.max(physicsIntensity, dragPhysics);
-    params.physAmp *= effectivePhysics * motionTuning.hairAmplitudeScale;
+    params.physAmp *= effectivePhysics;
     params.soft *= effectivePhysics * motionTuning.hairSoftnessScale;
-    params.fhAmp *= effectivePhysics * motionTuning.hairAmplitudeScale;
+    params.fhAmp *= effectivePhysics;
     params.fhSoft *= effectivePhysics * motionTuning.hairSoftnessScale;
     params.angleZ = clamp(params.angleZ + dragInertia.x * 0.22 * motionTuning.dragScale, -1, 1);
     params.body = clamp(params.body + dragInertia.x * 0.12 * motionTuning.dragScale, -1, 1);
@@ -1482,6 +1482,9 @@ function createRenderer(
       faceScale;
     const faceHeight = anchors.face.y1 - anchors.face.y0;
     const hairRoot = faceHeight * (.14 * params.angleX + .09 * params.angleZ + .035 * params.body);
+    // A shared breeze gives the free ends a readable beat when previewing hair alone.
+    const breezePhase = time * (2 * Math.PI / 3.2);
+    const previewWind = motion && !profile.automation.idle ? Math.sin(breezePhase) : null;
     for (const layer of layers) {
       if (!layer.spr || !layer.strands) continue;
       for (let index = 0; index < layer.spr.length; index++) {
@@ -1490,8 +1493,9 @@ function createRenderer(
           physicsIntensity *
           HAIR_WIND_SCALE *
           motionTuning.hairWindScale *
-          (1.8 * Math.sin(time * 0.8 + spring.phase) +
-            Math.sin(time * 1.9 + spring.phase * 2.3));
+          (previewWind === null
+            ? 1.8 * Math.sin(time * 0.8 + spring.phase) + Math.sin(time * 1.9 + spring.phase * 2.3)
+            : 4.0 * previewWind + 0.45 * Math.sin(2 * breezePhase + spring.phase));
         const targetX =
           headDX +
           wind * faceScale +
