@@ -1,6 +1,7 @@
 import { expressionParameterNames } from '../../../src/expressionPresets.mjs';
 import type { AvatarRuntimeKind } from './avatarRuntime';
 import type { LookTarget } from './lookTarget.mjs';
+import { measureBody, projectJoint, solveBodyPose } from './bodyGeometry.mjs';
 import { ExtendedAvatarMotion } from './extendedAvatarMotion';
 import { advanceHairFollower, createHairFollower, type HairFollower } from './hairFollowThrough';
 import { findHangingHeadwear, type Pendant } from './hangingHeadwear.mjs';
@@ -747,6 +748,9 @@ function createRenderer(
   const layers = rig.layers
     .map((layer) => createRenderLayer(gl, layer, canvasWidth, canvasHeight, anchors, motion))
     .filter((layer): layer is RenderLayer => Boolean(layer));
+  const bodyGeometry = motion ? measureBody(layers, anchors) : null;
+  let bodyPose = bodyGeometry ? solveBodyPose(bodyGeometry, 0, 0, 0) : null;
+  const jointPoint = new Float32Array(2);
   const weightSupport = motion ? locateWeightShift(layers, anchors, canvasWidth, canvasHeight) : null;
   const headwearMeshes = motion ? prepareExtendedMeshes(layers, gl, anchors, canvasWidth, canvasHeight, motion) : [];
   const mouthContours: Record<string, MouthContour> = {};
@@ -1181,6 +1185,11 @@ function createRenderer(
           );
       }
 
+      if (layer.bn === 'neck' && bodyGeometry?.collar && bodyGeometry.jaw) {
+        const span = bodyGeometry.collar.y - bodyGeometry.jaw.y;
+        if (span > 1) headWeight = .16 + .84 * smooth((bodyGeometry.collar.y - y) / span);
+      }
+
       if (detail > 0) {
         // Additional named attachments inherit their actual mounting point.
         if (part === 'earring') headWeight += (1 - headWeight) * detail;
@@ -1188,22 +1197,32 @@ function createRenderer(
       }
       if (headWeight > 0) {
         y += phraseNod * (anchors.face.y1 - anchors.face.y0) * .023 * headWeight;
-        const rx = x - neckPivot.cx;
-        const ry = y - neckPivot.cy;
-        const rotatedX = rx * cosZ - ry * sinZ;
-        const rotatedY = rx * sinZ + ry * cosZ;
-        x += (rotatedX - rx) * headWeight;
-        y += (rotatedY - ry) * headWeight;
-        x +=
-          headWeight *
-          faceScale *
-          (params.angleX * (14 + 40 * (depth - 1)) +
-            params.angleX * (neckPivot.cy - y) * 0.028);
-        y +=
-          headWeight *
-          faceScale *
-          (-params.angleY * (9 + 30 * (depth - 1)) -
-            params.angleY * (depth - 1) * (y - faceCenter.y) * 0.05);
+        if (bodyPose) {
+          const surface = isHead || part === 'earring' || part === 'neck' ? 1 : 0;
+          // Keep facial drawings on a common surface. Independent hair retains
+          // its authored foreground or background depth.
+          const relief = surface && part !== 'hair' && part !== 'earring' ? .25 : 1;
+          projectJoint(jointPoint, bodyPose, x, y, headWeight, (depth - 1) * relief, surface);
+          x = jointPoint[0];
+          y = jointPoint[1];
+        } else {
+          const rx = x - neckPivot.cx;
+          const ry = y - neckPivot.cy;
+          const rotatedX = rx * cosZ - ry * sinZ;
+          const rotatedY = rx * sinZ + ry * cosZ;
+          x += (rotatedX - rx) * headWeight;
+          y += (rotatedY - ry) * headWeight;
+          x +=
+            headWeight *
+            faceScale *
+            (params.angleX * (14 + 40 * (depth - 1)) +
+              params.angleX * (neckPivot.cy - y) * 0.028);
+          y +=
+            headWeight *
+            faceScale *
+            (-params.angleY * (9 + 30 * (depth - 1)) -
+              params.angleY * (depth - 1) * (y - faceCenter.y) * 0.05);
+        }
       }
 
       y -=
@@ -1511,6 +1530,7 @@ function createRenderer(
         (0.5 + 0.5 * Math.sin((time * 2 * Math.PI) / 3.4 - 0.6)) -
       dragInertia.y * 0.14 * motionTuning.dragScale;
 
+    if (bodyGeometry) bodyPose = solveBodyPose(bodyGeometry, params.angleX, params.angleY, params.angleZ);
     if (motion) {
       motion.updateDetails(params, dt, effectivePhysics, profile.automation.idle ? motionTuning.hairWindScale * Math.sin(time * 1.13) : 0,
         profile.automation.idle || dragPhysics > 0);
