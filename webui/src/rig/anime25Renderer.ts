@@ -927,7 +927,12 @@ function createRenderer(
     const part = layer.detailPart;
     const isFrontHair = layer.bn === 'front hair';
     const hairAmplitude = isFrontHair ? params.fhAmp : params.physAmp;
-    const scaledAmplitude = hairAmplitude * motionTuning.hairAmplitudeScale;
+    const amplitudeScale = motionTuning.hairAmplitudeScale;
+    const boost = motion ? Math.max(0, amplitudeScale - 1) ** 2 : 0;
+    // At the upper end carry more of the loose hair with the tips. Keep
+    // the bangs closer to the eyes and the attachment at the crown fixed.
+    const scaledAmplitude = hairAmplitude * (amplitudeScale + boost * (isFrontHair ? .4 : 1.2));
+    const fixedRoot = .32 - (isFrontHair ? 0 : .12 * boost);
     const tipGain = 3 * scaledAmplitude / (2 + hairAmplitude);
     const followMix = part === 'hair' ? detail * params.detailHair : 0;
     const centerX = layer.x + layer.w / 2;
@@ -1234,7 +1239,7 @@ function createRenderer(
         if (followMix > 0) {
           // Spread the bend over the free end. The crown and the upper part of
           // a bang stay with the skull even when a fast turn reverses.
-          const free = clamp((layer.su[vertex] - .32) / .68, 0, 1);
+          const free = clamp((layer.su[vertex] - fixedRoot) / (1 - fixedRoot), 0, 1);
           const travel = tipDisplacement * free * free * tipGain;
           x += dx * amplitude * (1 - followMix) + travel * followMix;
           y += Math.abs(dx) * amplitude * .12 * (1 - followMix);
