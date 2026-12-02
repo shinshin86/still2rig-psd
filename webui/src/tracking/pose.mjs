@@ -60,23 +60,68 @@ export function smoothInput(current, target, dt, smoothing) {
   ]));
 }
 
+const postureAxes = ['angleX', 'angleY', 'angleZ', 'body'];
+
+// Estimate signed speed at the camera cadence. Small alternating errors cancel
+// in the speed estimate, while a sustained turn opens the position filter.
+export class AdaptivePosture {
+  axes = new Map();
+
+  reset() { this.axes.clear(); }
+
+  sample(input, timeMs, smoothing) {
+    const output = {};
+    const amount = clamp(smoothing, 0, 1);
+    for (const key of postureAxes) {
+      if (!Number.isFinite(input[key])) {
+        this.axes.delete(key);
+        continue;
+      }
+      const raw = clamp(input[key]);
+      const last = this.axes.get(key);
+      const dt = last ? (timeMs - last.timeMs) / 1000 : Infinity;
+      if (!last || dt > .5 || !amount) {
+        this.axes.set(key, { raw, value: raw, speed: 0, timeMs });
+      } else if (dt > 0) {
+        const speed = last.speed + ((raw - last.raw) / dt - last.speed) * -Math.expm1(-dt / .065);
+        const tau = amount * (.035 + .415 / (1 + speed * speed / .8));
+        const value = last.value + (raw - last.value) * -Math.expm1(-dt / tau);
+        this.axes.set(key, { raw, value, speed, timeMs });
+      }
+      output[key] = this.axes.get(key).value;
+    }
+    return output;
+  }
+}
+
 export class TrackingPose {
+  posture = new AdaptivePosture();
+  mirror = null;
+  sensitivity = null;
   face = null;
   neutral = null;
   seen = -Infinity;
   input = { ...neutralInput };
   weight = 0;
   update(face, now) {
-    if (face) { this.face = face; this.seen = now; }
+    if (face && now >= this.seen) { this.face = face; this.seen = now; }
   }
   calibrate(now) {
     if (!this.face || now - this.seen > 500) return false;
     this.neutral = structuredClone(this.face);
+    this.posture.reset();
     return true;
   }
   sample(now, dt, options) {
     const visible = !!this.face && now - this.seen <= 500;
-    if (visible) this.input = smoothInput(this.input, mapFace(this.face, this.neutral, options), dt, options.smoothing);
+    if (visible) {
+      if (this.mirror !== options.mirror || this.sensitivity !== options.sensitivity) this.posture.reset();
+      this.mirror = options.mirror;
+      this.sensitivity = options.sensitivity;
+      const mapped = mapFace(this.face, this.neutral, options);
+      this.input = { ...smoothInput(this.input, mapped, dt, options.smoothing),
+        ...this.posture.sample(mapped, this.seen, options.smoothing) };
+    }
     const targetWeight = visible ? 1 : 0;
     this.weight += (targetWeight - this.weight) * (1 - Math.exp(-Math.max(0, dt) / 0.15));
     if (!visible && this.weight < 0.005) this.weight = 0;

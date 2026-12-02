@@ -30,7 +30,9 @@ export interface PsdAvatar {
     wind?: number;
   }): void;
   setLookTarget(target: { x: number; y: number } | null): void;
-  setTrackingInput(pose: TrackingPose | null, weight: number): void;
+  /** For a continuous stream of raw camera samples, pass smoothing from 0 to 1.
+   * The default 0 also supports occasional pose commands and prefiltered input. */
+  setTrackingInput(pose: TrackingPose | null, weight: number, smoothing?: number): void;
   /** Returns false when the expression is unknown or the PSD lacks the required drawing. */
   setExpression(id: 'neutral' | 'joy' | 'shy' | 'angry' | 'sad' | 'surprised' | 'flustered' | 'unamused' | 'wink'): boolean;
   /** Optional synchronized lip form ranges from -1 (spread) to 1 (rounded). */

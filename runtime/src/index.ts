@@ -1,4 +1,5 @@
 import { expressionPresets, expressionPresetAvailability, expressionPresetValues } from '../../src/expressionPresets.mjs';
+import { AdaptivePosture } from '../../webui/src/tracking/pose.mjs';
 import rigger from '../../webui/public/rigger.js';
 import { createDefaultPsdMotionProfile } from '../../webui/src/psdMotionProfile';
 import { detectAnime25RigFromBuffer } from '../../webui/src/rig/anime25Rig';
@@ -13,6 +14,7 @@ export const loadAvatar: typeof LoadAvatar = async (canvas, psd) => {
   profile.automation.randomMotion = false;
   const avatar = createAvatarRuntime(profile.runtimeKind, canvas, detection.rig);
   avatar.setMotionProfile(profile);
+  const posture = new AdaptivePosture();
   const parts = detection.summary?.partsFound ?? [];
   return {
     setExpression(id) {
@@ -40,7 +42,14 @@ export const loadAvatar: typeof LoadAvatar = async (canvas, psd) => {
       });
     },
     setLookTarget: avatar.setLookTarget,
-    setTrackingInput: avatar.setTrackingInput,
+    setTrackingInput(pose, weight, smoothing = 0) {
+      if (pose && weight > 0 && Number.isFinite(smoothing) && smoothing > 0) {
+        avatar.setTrackingInput({ ...pose, ...posture.sample(pose, performance.now(), smoothing) }, weight);
+      } else {
+        posture.reset();
+        avatar.setTrackingInput(pose, weight);
+      }
+    },
     setVoiceMouth: avatar.setVoiceMouth,
     dispose: avatar.dispose,
   };

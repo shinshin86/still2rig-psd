@@ -33,7 +33,7 @@ canvas for each active avatar. Call `dispose()` when removing or replacing one.
 | `setMotionStyle({ poseResponse, poseStrength, secondarySettling })` | Set how quickly the head and body respond (0–1), how far they travel (0–1.5), and how long hair and fabric take to settle (0–1). Defaults are 0.5, 1 and 0.5. Pass any subset, or pass the parameters from an exported WebUI motion profile. |
 | `setHairMotion({ amplitude, periodSeconds, afterMotion, wind })` | Change any subset during playback. Amplitude is 0–2 (default 1), the wind cycle is 1.6–6.4 seconds (default 3.2), and after-motion is 0–1 (default 0.5). Set wind to 0 to see how the hair settles after a turn. |
 | `setLookTarget({ x, y })` | Normalized coordinates from −1 to 1. Pass `null` to release the target. |
-| `setTrackingInput(pose, weight)` | Supply head, body, eye or mouth values and a blend weight from 0 to 1. Pass `null, 0` to release tracking. |
+| `setTrackingInput(pose, weight, smoothing?)` | Supply head, body, eye or mouth values and a blend weight from 0 to 1. For continuous raw camera samples, pass a third argument (try 0.3) to stabilize the head and body. The default 0 accepts prefiltered samples or occasional pose commands. Pass `null, 0` to release tracking. |
 | `setExpression(id)` | Select a drawn expression, such as `joy`, `sad` or `neutral`. Returns false if unavailable. |
 | `setVoiceMouth(openness, form?)` | Opening ranges from 0 to 1. Optionally supply the lip form at the current audio playback time, from −1 (spread) to 1 (rounded). Pass `null` to release voice input. |
 

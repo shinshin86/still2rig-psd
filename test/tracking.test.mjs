@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFace, mapFace, neutralInput, smoothInput, TrackingPose } from '../webui/src/tracking/pose.mjs';
+import { readFace, mapFace, neutralInput, smoothInput, AdaptivePosture, TrackingPose } from '../webui/src/tracking/pose.mjs';
 const options = { mirror: false, sensitivity: 1, smoothing: 0.5 };
 const face = (shapes = {}, angles = {}) => ({ yaw: 0, pitch: 0, roll: 0, shapes, ...angles });
 const near = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} != ${expected}`);
@@ -103,4 +103,50 @@ test('body motion and small gaze scores receive the stronger mapping', () => {
   const mapped = mapFace(face({ eyeLookOutRight: 0.15, eyeLookUpLeft: 0.2, eyeLookUpRight: 0.2 }, { yaw: 20, roll: 20 }), null, options);
   near(mapped.angleX, 1); near(mapped.angleZ, 1); near(mapped.body, 0.5);
   near(mapped.eyeX, 0.3); near(mapped.eyeY, -0.4);
+});
+
+test('raw camera cadence suppresses still jitter and responds faster to a deliberate turn', () => {
+  for (const fps of [15, 30, 60]) {
+    const pose = new TrackingPose(), settings = { ...options, smoothing: .3 };
+    let fixed = { angleX: 0 }, jitter = 0, fixedJitter = 0, turn = Infinity, fixedTurn = Infinity;
+    for (let n = 0; n < fps * 3; n++) {
+      const time = n * 1000 / fps;
+      const angleX = n >= fps * 2 ? 1 : n === 0 ? 0 : (n % 2 ? .01 : -.01);
+      const eyeBlinkLeft = n === fps * 2 ? 1 : 0;
+      pose.update(face({ eyeBlinkLeft }, { yaw: angleX * 20 }), time);
+      const { input } = pose.sample(time, 1 / fps, settings);
+      fixed = smoothInput(fixed, { angleX }, 1 / fps, settings.smoothing);
+      assert.equal(input.eyeOpenL, 1 - eyeBlinkLeft);
+      assert.equal(pose.sample(time + 2, .002, settings).input.angleX, input.angleX);
+      if (n >= fps && n < fps * 2) {
+        jitter += input.angleX ** 2;
+        fixedJitter += fixed.angleX ** 2;
+      }
+      if (n >= fps * 2) {
+        if (input.angleX >= .9) turn = Math.min(turn, n);
+        if (fixed.angleX >= .9) fixedTurn = Math.min(fixedTurn, n);
+      }
+    }
+    assert.ok(Math.sqrt(jitter / fixedJitter) < .7);
+    assert.ok(turn < fixedTurn);
+  }
+});
+
+test('sparse inputs, disabled smoothing and reacquisition each reset their own posture history', () => {
+  const posture = new AdaptivePosture();
+  assert.deepEqual(posture.sample({ angleX: 0, eyeOpenL: 1 }, 0, .5), { angleX: 0 });
+  assert.ok(posture.sample({ angleX: 1, body: .2 }, 30, .5).angleX < 1);
+  assert.deepEqual(posture.sample({ body: 0 }, 40, 0), { body: 0 });
+  assert.deepEqual(posture.sample({ angleX: -.5 }, 50, .5), { angleX: -.5 });
+  assert.equal(posture.sample({ angleX: .5 }, 600, .5).angleX, .5);
+  posture.reset();
+  assert.equal(posture.sample({ angleX: -.2 }, 600, .5).angleX, -.2);
+
+  const pose = new TrackingPose();
+  pose.update(face({}, { yaw: 12 }), 300);
+  pose.update(face({}, { yaw: -12 }), 290);
+  assert.equal(pose.sample(310, .01, options).input.angleX, .6);
+  assert.equal(pose.sample(320, .01, { ...options, mirror: true }).input.angleX, -.6);
+  assert.ok(pose.calibrate(325));
+  assert.equal(pose.sample(330, .01, options).input.angleX, 0);
 });

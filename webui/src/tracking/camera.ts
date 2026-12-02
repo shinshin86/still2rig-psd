@@ -90,7 +90,7 @@ export class FaceCamera {
           if (data.type === 'result') {
             const now = performance.now();
             this.results.push(now);
-            this.pose.update(readFace(data.matrix, data.categories), now);
+            this.pose.update(readFace(data.matrix, data.categories), data.timestamp);
           }
           if (data.type === 'consumed') { busy = false; this.frameInWorker = false; }
           if (data.type === 'error') {

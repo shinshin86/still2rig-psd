@@ -43,6 +43,7 @@ test('CPU inference tolerates three bad frames and resets the count after succes
   await worker.frame();
   assert.equal(worker.messages.filter(message => message.type === 'error').length, 1);
   assert.equal(worker.messages.filter(message => message.type === 'result').length, 1);
+  assert.equal(worker.messages.find(message => message.type === 'result').timestamp, 1);
   assert.equal(worker.messages.filter(message => message.type === 'consumed').length, 8);
   assert.equal(worker.closedFrames, 8);
 });
