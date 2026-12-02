@@ -807,18 +807,22 @@ function setSelectedLayer(
   selectedPartBadge.hidden = workspaceMode !== 'layers';
   avatar?.setMotionEnabled(false);
   const selectedProfile = createDefaultPsdMotionProfile();
+  const part = selected.name.toLowerCase();
+  const openMouth = ['mouth_open', 'mouth_laugh', 'mouth_round', 'mouth_frown_open'].includes(part) ? 1 : 0;
   selectedProfile.parameters.eyeSmileL = selectedProfile.parameters.eyeSmileR = 0;
-  selectedProfile.parameters.eyeSmile = selected.name.toLowerCase() === 'eye_smile' ? 1 : 0;
-  selectedProfile.parameters.blush = selected.name.toLowerCase() === 'blush' ? 1 : 0;
-  selectedProfile.parameters.mouthLaugh = selected.name.toLowerCase() === 'mouth_laugh' ? 1 : 0;
-  selectedProfile.parameters.mouthRound = selected.name.toLowerCase() === 'mouth_round' ? 1 : 0;
-  selectedProfile.parameters.tears = selected.name.toLowerCase() === 'tears' ? 1 : 0;
-  selectedProfile.parameters.sweat = selected.name.toLowerCase() === 'sweat' ? 1 : 0;
-  selectedProfile.parameters.angerMark = selected.name.toLowerCase() === 'anger_mark' ? 1 : 0;
+  selectedProfile.parameters.eyeSmile = part === 'eye_smile' ? 1 : 0;
+  selectedProfile.parameters.blush = part === 'blush' ? 1 : 0;
+  selectedProfile.parameters.mouthLaugh = ['mouth_laugh','mouth_smile_close'].includes(part) ? 1 : 0;
+  selectedProfile.parameters.mouthFrown = ['mouth_frown','mouth_frown_open'].includes(part) ? 1 : 0;
+  selectedProfile.parameters.mouthRound = part === 'mouth_round' ? 1 : 0;
+  selectedProfile.parameters.tears = part === 'tears' ? 1 : 0;
+  selectedProfile.parameters.sweat = part === 'sweat' ? 1 : 0;
+  selectedProfile.parameters.angerMark = part === 'anger_mark' ? 1 : 0;
+  selectedProfile.parameters.expressionMouthOpen = openMouth;
   avatar?.setMotionProfile(selectedProfile);
-  avatar?.setMouthOpen(selected.name.toLowerCase() === requestedExpressions.find(item => item.registration === 'mouth')?.name ? 1 : 0);
-  avatar?.setEyeOpen(selected.name.toLowerCase() === requestedExpressions.find(item => item.registration === 'eyes')?.name ? 0 : 1);
-  flashLayerFocus(selected.name.toLowerCase());
+  avatar?.setMouthOpen(openMouth);
+  avatar?.setEyeOpen(part === requestedExpressions.find(item => item.registration === 'eyes')?.name ? 0 : 1);
+  flashLayerFocus(part);
   announceLayerEdit(`${selected.label}を選びました。水色の印と、明るく表示された部分を確認してください。`);
   if (layerOrderDetails.open) {
     window.requestAnimationFrame(() => {

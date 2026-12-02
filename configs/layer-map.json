@@ -23,6 +23,8 @@
     { "source": "mouth_frown.png", "target": "mouth_frown", "required": false },
     { "source": "mouth_open.png", "target": "mouth_open", "requiredForProduction": true },
     { "source": "mouth_laugh.png", "target": "mouth_laugh", "required": false },
+    { "source": "mouth_smile_close.png", "target": "mouth_smile_close", "required": false },
+    { "source": "mouth_frown_open.png", "target": "mouth_frown_open", "required": false },
     { "source": "mouth_round.png", "target": "mouth_round", "required": false },
     { "source": "eyes_angry.png", "target": "eyes_angry", "required": false },
     { "source": "eyes_sad.png", "target": "eyes_sad", "required": false },

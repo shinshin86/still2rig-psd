@@ -28,7 +28,10 @@ export interface PsdAvatar {
   }): void;
   setLookTarget(target: { x: number; y: number } | null): void;
   setTrackingInput(pose: TrackingPose | null, weight: number): void;
-  setVoiceMouth(openness: number | null): void;
+  /** Returns false when the expression is unknown or the PSD lacks the required drawing. */
+  setExpression(id: 'neutral' | 'joy' | 'shy' | 'angry' | 'sad' | 'surprised' | 'flustered' | 'unamused' | 'wink'): boolean;
+  /** Optional synchronized lip form ranges from -1 (spread) to 1 (rounded). */
+  setVoiceMouth(openness: number | null, form?: number): void;
   dispose(): void;
 }
 

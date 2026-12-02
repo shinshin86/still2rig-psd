@@ -50,6 +50,8 @@
     'eyes_half': { depth: 1.12, group: 'head', split: true, fade: 'eyeHalf' },
     'eyes_sad': { depth: 1.12, group: 'head', split: true, fade: 'eyeSad' },
     'mouth_close': { depth: 1.08, group: 'head', fade: 'mouthClose' },
+    'mouth_smile_close': { depth: 1.08, group: 'head', fade: 'mouthSmileClose' },
+    'mouth_frown_open': { depth: 1.08, group: 'head', fade: 'mouthFrownOpen' },
     'mouth_laugh': { depth: 1.08, group: 'head', fade: 'mouthLaugh' },
     'mouth_round': { depth: 1.08, group: 'head', fade: 'mouthRound' },
     'mouth_open':  { depth: 1.08, group: 'head', fade: 'mouthOpen' },

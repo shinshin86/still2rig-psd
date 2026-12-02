@@ -69,7 +69,7 @@ test('requests preserve the default pair and select additional expressions with 
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(f.requests, 'requests.json'))).variants), ['eye_close', 'mouth_open']);
   ok('expression-requests', f.id, '--only', 'all');
   const variants = JSON.parse(fs.readFileSync(path.join(f.requests, 'requests.json'))).variants;
-  assert.deepEqual(Object.keys(variants), ['eye_close', 'mouth_open', 'eye_smile', 'blush', 'tears', 'sweat', 'anger_mark', 'mouth_laugh', 'mouth_round', 'mouth_frown',
+  assert.deepEqual(Object.keys(variants), ['eye_close', 'mouth_open', 'eye_smile', 'blush', 'tears', 'sweat', 'anger_mark', 'mouth_laugh', 'mouth_round', 'mouth_frown', 'mouth_smile_close', 'mouth_frown_open',
     'eyes_angry', 'eyes_sad', 'eyes_half', 'eyes_surprised', 'eyes_shy', 'eyes_flustered']);
   assert.deepEqual(variants.eye_smile.protectedFeatures, { layers: ['eyebrow', 'front hair'], paddingPx: 4 });
   assert.ok(variants.eye_smile.editableBox[1] < variants.eye_close.editableBox[1]);

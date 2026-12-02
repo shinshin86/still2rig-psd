@@ -245,6 +245,50 @@
       "protectedCheck": "overlay"
     },
     {
+      "name": "mouth_smile_close",
+      "label": "笑顔の閉じ口",
+      "requestLabel": "笑顔の閉じ口",
+      "prompt": "Draw one gently smiling closed lip line with raised corners, matching the character’s mouth position, line weight and ink color. Keep the lips together. No opening, teeth, tongue, skin or second mouth. Return only the drawn mouth on transparent pixels.",
+      "editableLayers": [
+        "mouth_close"
+      ],
+      "mask": {
+        "dilationRatio": 0.2,
+        "minimumDilation": 3,
+        "fillBounds": true,
+        "mouthLimits": true,
+        "region": "mouth"
+      },
+      "extraction": "overlay",
+      "registration": "mouth",
+      "split": false,
+      "placeholderFrom": null,
+      "checkFrontHair": true,
+      "protectedCheck": "overlay"
+    },
+    {
+      "name": "mouth_frown_open",
+      "label": "口角を下げた開き口",
+      "requestLabel": "口角を下げた開き口",
+      "prompt": "Draw a small speaking mouth with slightly downturned corners matching the unhappy closed mouth, original ink and colors. Include the original style of mouth interior, and no surrounding skin. Return only one open mouth on transparent pixels.",
+      "editableLayers": [
+        "mouth_close"
+      ],
+      "mask": {
+        "dilationRatio": 0.2,
+        "minimumDilation": 3,
+        "fillBounds": true,
+        "mouthLimits": true,
+        "region": "mouth"
+      },
+      "extraction": "overlay",
+      "registration": "mouth",
+      "split": false,
+      "placeholderFrom": null,
+      "checkFrontHair": true,
+      "protectedCheck": "overlay"
+    },
+    {
       "name": "eyes_angry",
       "label": "怒った目元",
       "requestLabel": "怒った目元",

@@ -1,3 +1,4 @@
+import { expressionPresets, expressionPresetAvailability, expressionPresetValues } from '../../src/expressionPresets.mjs';
 import rigger from '../../webui/public/rigger.js';
 import { createDefaultPsdMotionProfile } from '../../webui/src/psdMotionProfile';
 import { detectAnime25RigFromBuffer } from '../../webui/src/rig/anime25Rig';
@@ -12,7 +13,16 @@ export const loadAvatar: typeof LoadAvatar = async (canvas, psd) => {
   profile.automation.randomMotion = false;
   const avatar = createAvatarRuntime(profile.runtimeKind, canvas, detection.rig);
   avatar.setMotionProfile(profile);
+  const parts = detection.summary?.partsFound ?? [];
   return {
+    setExpression(id) {
+      if (!expressionPresets.some(item => item.id === id) || !expressionPresetAvailability(id, parts).available) return false;
+      const values = expressionPresetValues(id, parts);
+      Object.assign(profile.parameters, values);
+      avatar.setEyeExpressionTarget(values);
+      avatar.setMotionProfile(profile);
+      return true;
+    },
     setHairMotion({ amplitude, periodSeconds, afterMotion, wind }) {
       if (periodSeconds !== undefined && Number.isFinite(periodSeconds)) profile.parameters.hairPeriodSeconds = periodSeconds;
       if (afterMotion !== undefined && Number.isFinite(afterMotion)) profile.parameters.hairAfterMotion = afterMotion;

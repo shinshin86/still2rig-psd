@@ -138,6 +138,7 @@ interface AnimationState extends Partial<ReturnType<ExtendedAvatarMotion['snapsh
   eyeSlots?: Record<'L'|'R', EyeDrawingSnapshot>;
   eyeDrawings?: Record<'L' | 'R', EyeDrawing>;
   mouthSelection?: MouthSelection;
+  speechWidth?: number;
   current: MotionParams; blinkT: number; nextBlink: number; nextRandom: number;
   randomTarget: { ax: number; ay: number; az: number; bd: number; ex: number; ey: number };
   bounce: { x: number; v: number; dy: number };
@@ -152,7 +153,7 @@ export interface Anime25RigAvatar {
   getFaceInspectionFrame: () => { width: number; height: number; data: Uint8ClampedArray } | null;
   setEyeExpressionTarget: (values: Partial<PsdMotionParameters> | null) => void;
   getDrawingState: () => { eyes: Record<'L'|'R', EyeDrawingFrame & { drawing: EyeDrawing; open: number }>; layers: { name: string; side: string; drawing: string; alpha: number }[] };
-  setVoiceMouth: (value: number | null) => void;
+  setVoiceMouth: (value: number | null, form?: number) => void;
   getMouthState: () => MouthFrame & { visibleDrawings: number };
   setLookTarget: (target: LookTarget | null) => void;
   setTrackingInput: (input: Partial<TrackingInput> | null, weight: number) => void;
@@ -750,7 +751,7 @@ function createRenderer(
   const headwearMeshes = motion ? prepareExtendedMeshes(layers, gl, anchors, canvasWidth, canvasHeight, motion) : [];
   const mouthContours: Record<string, MouthContour> = {};
   for (const layer of layers) if (layer.bn.startsWith('mouth_')) {
-    const contour = mouthContour(layer,true,layer.bn==='mouth_close');
+    const contour = mouthContour(layer,true,layer.bn==='mouth_close' || layer.bn==='mouth_smile_close');
     if (contour) mouthContours[layer.bn] = contour;
   }
   const closedMouth = layers.find(layer=>layer.bn==='mouth_close');
@@ -761,7 +762,7 @@ function createRenderer(
     inkWeight+=a;for(let c=0;c<3;c++)mouthInk[c]+=data[i+c]*a;
   }
   for(let c=0;c<3;c++)mouthInk[c]=inkWeight?mouthInk[c]/inkWeight/255:[.3,.18,.12][c];
-  const mouthController = createMouthController(mouthContours);
+  const mouthController = createMouthController(mouthContours, Boolean(motion));
   let mouthFrame = mouthController.resolve(DEFAULT_PSD_MOTION_PARAMETERS);
   // Area-sample only the mouth. Narrow lips must retain fractional edge
   // coverage rather than aliasing a tall mouth texture into a jagged line.
@@ -842,6 +843,8 @@ function createRenderer(
   let trackingInput: Partial<TrackingInput> | null = null;
   let trackingWeight = 0;
   let voiceMouth: number | null = null;
+  let voiceForm: number | null = null;
+  let speechWidth = 0;
   let viewOffsetX = 0;
   let viewOffsetY = 0;
   let viewScale = 1;
@@ -1024,6 +1027,8 @@ function createRenderer(
       if (layer.bn.startsWith('mouth_')) {
         const shaped = mouthController.warp(x,y,layer.bn,mouthFrame);
         x=shaped.x; y=shaped.y; layer.inkVisibility[vertex]=shaped.visibility;
+        const width = speechWidth * mouthFrame.progress;
+        x = anchors.mouth.cx + (x - anchors.mouth.cx) * (1 - width * (width > 0 ? .32 : .16));
         if (params.mouthScale !== 1) {
           x = anchors.mouth.cx + (x - anchors.mouth.cx) * params.mouthScale;
           y = anchors.mouth.cy + (y - anchors.mouth.cy) * params.mouthScale;
@@ -1477,6 +1482,13 @@ function createRenderer(
       : mouthRestWeight(trackingInput?.mouthOpen, trackingWeight);
     mouthFrame = mouthController.resolve(params, restWeight, trackingLipWidth);
     params.mouthOpen = mouthFrame.openness;
+    // An explicit speech shape takes priority. With an authored mouth, camera
+    // width articulates that drawing instead of selecting another expression.
+    const usesPair = (mouthContours.mouth_smile_close && params.mouthLaugh > 0) ||
+      (mouthContours.mouth_frown_open && params.mouthFrown > 0);
+    const cameraForm = usesPair ? (trackingInput?.mouthForm ?? 0) * trackingWeight : 0;
+    const targetWidth = motion ? voiceForm ?? cameraForm : 0;
+    speechWidth += (targetWidth - speechWidth) * -Math.expm1(-dt / .035);
     const dragPhysics = clamp(
       Math.hypot(dragInertia.x, dragInertia.y) * 1.05 * motionTuning.dragScale,
       0,
@@ -1622,7 +1634,7 @@ function createRenderer(
       const focusAlpha =
         focusedLayer && layer.bn !== focusedLayer ? 0.2 : 1;
       gl.uniform1f(locAlpha, alpha * focusAlpha);
-      const mouthShade=layer.bn.startsWith('mouth_')&&layer.bn!=='mouth_close'&&layer.bn!=='mouth_frown' ? 1-smooth((mouthFrame.progress-.05)/.28) : 0;
+      const mouthShade=layer.bn.startsWith('mouth_')&&layer.bn!=='mouth_close'&&layer.bn!=='mouth_frown'&&layer.bn!=='mouth_smile_close' ? 1-smooth((mouthFrame.progress-.05)/.28) : 0;
       gl.uniform4f(locMouthShade,mouthInk[0],mouthInk[1],mouthInk[2],mouthShade);
       const lashEye=layer.side==='L'?anchors.eyeL:layer.side==='R'?anchors.eyeR:null;
       if(layer.bn==='eyelash' && lashEye && params.lidTilt>0.0001 && params.upperLid>0.0001) {
@@ -1727,11 +1739,13 @@ function createRenderer(
       return { width: canvasWidth, height: canvasHeight, data };
     },
     getMouthState() {
-      return { ...mouthFrame, weights: { ...mouthFrame.weights },
+      const { restContour, ...state } = mouthFrame;
+      return { ...state, weights: { ...mouthFrame.weights },
         sampleScale:mouthFramebuffer?sampleScale:1,
         visibleDrawings: layers.filter(layer=>layer.bn.startsWith('mouth_') && layer.bn===mouthFrame.drawing).length };
     },
-    setVoiceMouth(value) {
+    setVoiceMouth(value, form) {
+      voiceForm = value !== null && Number.isFinite(value) && form !== undefined && Number.isFinite(form) ? clamp(form, -1, 1) : null;
       voiceMouth = value !== null && Number.isFinite(value) ? clamp(value, 0, 1) : null;
     },
     setLookTarget(target) { motion?.lookTarget.setTarget(target); },
@@ -1857,7 +1871,7 @@ function createRenderer(
       return matches;
     },
     getAnimationState() {
-      return { ...motion?.snapshot(), current: { ...current }, breezePhase, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
+      return { ...motion?.snapshot(), speechWidth, current: { ...current }, breezePhase, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
         eyeSlots:{L:eyeSlots.L.getSnapshot(),R:eyeSlots.R.getSnapshot()},
         randomTarget: { ...randomTarget }, bounce: { ...bounce },
         springs: new Map(layers.map(layer => [layer.name, structuredClone(layer.spr ?? [])])) };
@@ -1866,6 +1880,7 @@ function createRenderer(
       motion?.restore(state);
       breezePhase = state.breezePhase ?? breezePhase;
       if(state.mouthSelection)mouthController.setState(state.mouthSelection);
+      speechWidth = motion ? state.speechWidth ?? 0 : 0;
       if(state.eyeSlots)for(const side of ['L','R'] as const)eyeSlots[side].restore(state.eyeSlots[side]);
       else if(state.eyeDrawings)for(const side of ['L','R'] as const)eyeSlots[side].setState(state.eyeDrawings[side]);
       Object.assign(current, state.current); Object.assign(randomTarget, state.randomTarget); Object.assign(bounce, state.bounce);
