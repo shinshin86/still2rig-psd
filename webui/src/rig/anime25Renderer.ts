@@ -88,7 +88,7 @@ interface StrandSpring {
 }
 
 interface RenderLayer extends Anime25RigLayer {
-  fabric?: { freedom: Float32Array; reach: number; cellDiagonal: number };
+  fabric?: { freedom: Float32Array; reach: number; hemFollow: number; cellDiagonal: number };
   armJoint?: { clearance: Float32Array; depth: number };
   pendantVertices?: (Pendant | undefined)[];
   detailPart: DetailPart;
@@ -511,7 +511,10 @@ function createRenderLayer(
     const faceHeight = anchors.face.y1 - anchors.face.y0;
     // A barely visible waist or cuff has less room to travel than a full garment.
     const reach = Math.min(layer.h * .19, faceHeight * (kind === 'skirt' ? .19 : .105));
-    layer.fabric = { freedom, reach, cellDiagonal: Math.hypot(layer.w / nx, layer.h / ny) };
+    // Longer free panels have room for a second bend. Sleeves retain the
+    // existing shoulder-to-cuff response alongside the painted arm.
+    const hemFollow = kind === 'sleeve' ? 0 : smooth(layer.h / Math.max(1, faceHeight * .7));
+    layer.fabric = { freedom, reach, hemFollow, cellDiagonal: Math.hypot(layer.w / nx, layer.h / ny) };
   }
   if (part !== 'other' && part !== 'hair') {
     // Cache attachment weights in neutral model space so they stay glued to
@@ -1296,10 +1299,12 @@ function createRenderer(
             const mobility = layer.fabric.freedom[vertex];
             // The waistband has a vertical support region even when the PSD
             // contains only a sliver of skirt. Preserve its small travel limit.
-            const free = part === 'skirt' ? mobility * smooth((length - root) / (1 - root))
+            const down = smooth((length - root) / (1 - root));
+            const free = part === 'skirt' ? mobility * down
               : smooth((mobility - root) / (1 - root));
             const reach = layer.fabric.reach * free * detail * (part === 'skirt' ? params.detailSkirt : params.detailCloth);
-            const sway = part === 'skirt' ? secondary.hem : secondary.cloth;
+            const hemMix = down * layer.fabric.hemFollow;
+            const sway = secondary.cloth + (secondary.hem - secondary.cloth) * hemMix;
             x += reach * sway;
             y += reach * (sway * side * .13 - sway * sway * .15);
           }
