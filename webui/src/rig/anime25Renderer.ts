@@ -27,6 +27,10 @@ import {
   type PsdMotionProfile,
 } from '../psdMotionProfile';
 
+// Match the authored pose response of the original 60 Hz preview.
+const POSE_DECAY_RATE = -60 * Math.log1p(-14 / 60);
+const SIMULATION_HZ = 120;
+
 interface Point {
   cx: number;
   cy: number;
@@ -1334,18 +1338,9 @@ function createRenderer(
 
   }
 
-  function tick(now: number) {
-    if (disposed) return;
-    animationFrame = requestAnimationFrame(tick);
-    const dt = Math.min(0.05, (now - last) / 1000);
-    last = now;
+  function advancePose(now: number, dt: number, profile: PsdMotionProfile, base: PsdMotionParameters) {
     const time = now / 1000;
-    const profile = profileRuntime.getProfile();
-    Object.assign(
-      target,
-      resolveBasePsdMotionParameters(profile, mouthInput, motionEnabled),
-      { breath: 0, breathHead: 0 },
-    );
+    Object.assign(target, base, { breath: 0, breathHead: 0 });
     const activeIntensity = motionEnabled ? intensity : 0;
     const idleIntensity = profile.automation.idle ? activeIntensity : 0;
     const randomIntensity = profile.automation.randomMotion
@@ -1437,6 +1432,7 @@ function createRenderer(
       motion.balance(target, trackingInput, trackingWeight, idleBody);
     }
     const trackingLipWidth = motion?.lipWidth(target, profile.parameters, trackingInput, trackingWeight, mouthContours) ?? false;
+    const poseBlend = motion ? -Math.expm1(-POSE_DECAY_RATE * dt) : Math.min(1, dt * 14);
     for (const key of Object.keys(current) as (keyof MotionParams)[]) {
       // Zero selects a different, artwork-specific pivot for each tassel.
       if (key === 'detailOrnamentRoot') { current[key] = target[key]; continue; }
@@ -1445,7 +1441,7 @@ function createRenderer(
       const immediateBlink = (key === 'eyeOpenL' || key === 'eyeOpenR') && blinkT >= 0;
       const alpha = immediateBlink ? 1 : tracked
         ? (key === 'eyeOpenL' || key === 'eyeOpenR' ? 1 : 1 - Math.exp(-dt / 0.025))
-        : Math.min(1, dt * 14);
+        : poseBlend;
       current[key] += (target[key] - current[key]) * alpha;
       // A discrete expression handoff must reach an exact slider threshold,
       // rather than approach it forever from one side through smoothing.
@@ -1564,6 +1560,24 @@ function createRenderer(
     bounce.v += bounceAcceleration * dt;
     bounce.x += bounce.v * dt;
     bounce.dy = physicsIntensity ? -(bounce.x - bustTarget) * 3 : 0;
+    return params;
+  }
+
+  function tick(now: number) {
+    if (disposed) return;
+    animationFrame = requestAnimationFrame(tick);
+    // Bound catch-up when a suspended tab resumes. Sample moving targets and
+    // springs together, then deform and draw just once per displayed frame.
+    const elapsed = Math.max(0, Math.min(motion ? .1 : .05, (now - last) / 1000));
+    last = now;
+    const steps = motion ? Math.max(1, Math.ceil(elapsed * SIMULATION_HZ - 1e-7)) : 1;
+    const dt = elapsed / steps;
+    const profile = profileRuntime.getProfile();
+    const base = resolveBasePsdMotionParameters(profile, mouthInput, motionEnabled);
+    for (let step = 1; step < steps; step++) {
+      advancePose(now - (steps - step) * dt * 1000, dt, profile, base);
+    }
+    const params = advancePose(now, dt, profile, base);
 
     gl.viewport(0, 0, canvasWidth, canvasHeight);
     gl.clearColor(0, 0, 0, 0);

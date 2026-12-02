@@ -8,10 +8,10 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
   const context = await browser.newContext();
   await context.addInitScript(installFixedMotionClock, { fps: 60, seed: 17 });
   const page = await context.newPage();
-  async function load(file) {
-    await page.goto(baseUrl + '/?autoload=0');
-    await page.setInputFiles('#psd-file-input', file);
-    await page.waitForFunction(() => {
+  async function load(file, targetPage = page) {
+    await targetPage.goto(baseUrl + '/?autoload=0');
+    await targetPage.setInputFiles('#psd-file-input', file);
+    await targetPage.waitForFunction(() => {
       globalThis.__motionQaClock.flush();
       if (window.rigQa?.error) throw Error(window.rigQa.error);
       return window.rigQa?.ready;
@@ -275,6 +275,26 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
       return { fullManualShiftKeepsItsPose: manual === rendered(1, 1),
         cameraCanDriveWeightShift: rendered(0, 1) !== rendered(0, 0) };
     }));
+    // The same authored step should retain its 60 Hz response on each display.
+    for (const fps of [30, 60, 120]) {
+      const sample = await browser.newPage();
+      try {
+        await sample.addInitScript(installFixedMotionClock, { fps, seed: 17 });
+        await load(fixture, sample);
+        const openness = await sample.evaluate(() => {
+          const qa = window.rigQa;
+          qa.setRuntimeKind('extended');
+          qa.setMode('static');
+          qa.setAutoBlink(false);
+          qa.setState(1, 0);
+          globalThis.__motionQaClock.advance(1000);
+          qa.setState(0, 0);
+          globalThis.__motionQaClock.advance(100);
+          return qa.getEyeOpen().left;
+        });
+        checks['poseTimingAt' + fps + 'Hz'] = Math.abs(openness - (1 - 14 / 60) ** 6) < 1e-6;
+      } finally { await sample.close(); }
+    }
     return checks;
   } finally { await context.close(); }
 }
