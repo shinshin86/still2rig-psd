@@ -1646,7 +1646,7 @@ async function checkPreview() {
       blinkReopened.right > 0.9,
     advancedParametersExposeInternalDefaults:
       JSON.stringify(advancedInitial.keys) === JSON.stringify(advancedInitial.profileKeys) &&
-      advancedInitial.groupCount === 6 &&
+      advancedInitial.groupCount === 7 &&
       advancedInitial.angleZ === 0 &&
       advancedInitial.physAmp === 2 &&
       advancedInitial.fhSoft === 0.4 &&

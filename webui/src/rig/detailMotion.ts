@@ -52,22 +52,20 @@ function swing(s: Follower, target: number, dt: number, reset: boolean, damping 
   s.position = target + next;
   return Math.tanh((s.position - attachment) * 2);
 }
-export function sampleDetailMotion(state: DetailState, dt: number, yaw: number, tilt: number,
-  body: number, nod: number, breath: number, drive: number, breeze: number, clothLag: number) {
+export function sampleDetailMotion(state: DetailState, dt: number, head: number, torso: number,
+  lift: number, drive: number, breeze: number, clothLag: number, settling: number) {
   const reset = !state.ready || drive <= 0;
   state.ready = drive > 0;
-  const head = yaw + .45 * tilt;
-  const torso = .86 * body + .12 * yaw + .10 * tilt;
   const rate = 18 - 10 * clothLag;
-  const cloth = swing(state.cloth, torso, dt, reset, rate * .85, rate) + .10 * breeze;
+  const cloth = swing(state.cloth, torso, dt, reset, rate * .85 / settling, rate) + .10 * breeze;
   // The free edge follows the moving middle of the cloth. Both offsets are
   // measured from the torso, since its motion is already applied to the mesh.
   const middle = state.cloth.position + .07 * breeze;
-  const hem = swing(state.hem, middle, dt, reset, rate * .55, rate * .78, torso);
+  const hem = swing(state.hem, middle, dt, reset, rate * .55 / settling, rate * .78, torso);
   return {
     cloth: drive * cloth,
     hem: drive * hem,
-    ornament: drive * swing(state.ornament, head + .16 * body, dt, reset),
-    chest: drive * follow(state.chest, .65 * nod + .28 * breath, 9, dt, reset),
+    ornament: drive * swing(state.ornament, head, dt, reset, 6 / settling),
+    chest: drive * follow(state.chest, lift, 9 / settling, dt, reset),
   };
 }

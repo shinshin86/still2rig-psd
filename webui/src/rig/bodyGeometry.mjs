@@ -83,3 +83,17 @@ export function projectJoint(out, pose, x, y, weight, depth, surface) {
   out[0] = x + weight * ((cos - 1) * rx - sin * ry + cos * px - sin * py + pose.advanceX + depth * pose.depthX);
   out[1] = y + weight * (sin * rx + (cos - 1) * ry + sin * px + cos * py + pose.advanceY + depth * pose.depthY);
 }
+
+// Find a painted attachment near the anatomical support. Transparent corners
+// of a sleeve or a cropped skirt must not become its pivot.
+export function nearestMount(layer, targetX, targetY) {
+  const step = Math.max(1, Math.floor(Math.min(layer.w, layer.h) / 48));
+  let distance = Infinity, mount = null;
+  for (let y = layer.y; y < layer.y + layer.h; y += step) {
+    for (let x = layer.x; x < layer.x + layer.w; x += step) {
+      const d = (x - targetX) ** 2 + (y - targetY) ** 2;
+      if (d < distance && painted(layer, x, y)) { distance = d; mount = { x, y }; }
+    }
+  }
+  return mount;
+}

@@ -139,6 +139,11 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
         slider.value = String(value);
         slider.dispatchEvent(new Event('input', { bubbles: true }));
       }
+      for (const [key, value] of [['poseResponse', .24], ['poseStrength', 1.23], ['secondarySettling', .78]]) {
+        const slider = document.getElementById('parameter-' + key);
+        slider.value = String(value);
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+      }
       window.rigQa.setProfileParameter('weightShift', -.65);
       window.rigQa.setProfileParameter('weightShiftFollow', .25);
       document.querySelector('#save-detail-motion').click();
@@ -147,6 +152,7 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
     const other = await page.evaluate(() => ({
       runtime: window.rigQa.getRuntimeKind(),
       detail: window.rigQa.getProfileParameters().detailMotion,
+      style: window.rigQa.getProfileParameters().poseStrength,
       clothRoot: window.rigQa.getProfileParameters().detailClothRoot,
       accessoryDisabled: document.querySelector('#parameter-detailAccessory').disabled,
       rootDisabled: document.querySelector('#parameter-detailOrnamentRoot').disabled,
@@ -156,6 +162,8 @@ export async function runDetailMotionQa({ browser, baseUrl, fixture, otherFixtur
     const saved = await page.evaluate(() => window.rigQa.getProfileParameters());
     checks.freshPsdUsesStill2Rig = other.runtime === 'extended' && other.detail === 1;
     checks.detailSavedForMatchingPsd = other.clothRoot !== .38 && saved.detailMotion === 1 && saved.detailClothRoot === .38;
+    checks.motionStyleSavedForMatchingPsd = other.style === 1 && saved.poseResponse === .24 &&
+      saved.poseStrength === 1.23 && saved.secondarySettling === .78;
     checks.weightShiftSavedForMatchingPsd = saved.weightShift === -.65 && saved.weightShiftFollow === .25;
     checks.hairTimingSavedForMatchingPsd = saved.hairPeriodSeconds === 4.8 && saved.hairAfterMotion === .85;
     checks.weightShiftControlAvailable = await page.locator('#parameter-weightShift').isEnabled();

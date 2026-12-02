@@ -8,7 +8,7 @@ export interface LookTargetState {
 }
 export function createLookTargetController(): {
   setTarget(point: LookTarget | null): void;
-  apply(params: Pose, authored: Pose, tracking: Partial<Pose> | null, trackingWeight: number, dt: number): void;
+  apply(params: Pose, authored: Pose, tracking: Partial<Pose> | null, trackingWeight: number, dt: number, headResponse?: number): void;
   snapshot(): LookTargetState | undefined;
   restore(snapshot: LookTargetState | undefined): void;
 };

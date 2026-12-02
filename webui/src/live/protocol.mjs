@@ -5,6 +5,7 @@ export const trackingRanges = Object.fromEntries([
   ...['eyeOpenL', 'eyeOpenR', 'mouthOpen'].map(key => [key, unit]),
 ]);
 const parameterRanges = {
+  poseResponse: unit, poseStrength: [0, 1.5], secondarySettling: unit,
   hairPeriodSeconds: [1.6, 6.4], hairAfterMotion: unit,
   weightShift: signed, weightShiftFollow: unit, armSpreadLeft: unit, armSpreadRight: unit,
   conversationMotion: unit, detailMotion: unit, detailClothRoot: [0, .85], detailSkirt: unit, detailHairLag: unit, detailClothLag: unit, detailGaze: unit, detailHair: unit,

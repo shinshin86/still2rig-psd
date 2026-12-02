@@ -73,14 +73,16 @@ export class ExtendedAvatarMotion {
       : mouthRestWeight(Math.max(voice, (tracking?.mouthOpen ?? 0) * trackingWeight), 1);
   }
 
-  updateDetails(params: PsdMotionParameters & { breath: number }, dt: number, drive: number, breeze: number, movingChest: boolean) {
+  updateDetails(params: PsdMotionParameters & { breath: number }, dt: number, drive: number, breeze: number, movingChest: boolean, settling: number) {
     if (params.detailMotion <= .0001) {
       params.detailMotion = 0;
       this.detail.ready = false;
       return;
     }
-    this.secondary = sampleDetailMotion(this.detail, dt, params.angleX, params.angleZ, params.body + .28 * params.weightShift,
-      params.angleY, params.breath, drive, breeze, params.detailClothLag);
+    const body = params.body + .28 * params.weightShift;
+    this.secondary = sampleDetailMotion(this.detail, dt, params.angleX + .45 * params.angleZ + .16 * body,
+      .86 * body + .12 * params.angleX + .10 * params.angleZ, .65 * params.angleY + .28 * params.breath,
+      drive, breeze, params.detailClothLag, settling);
     if (!movingChest) this.secondary.chest = 0;
   }
 

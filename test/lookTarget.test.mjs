@@ -117,3 +117,17 @@ test('repeated stream samples preserve progress and pose restoration cannot revi
     assert.deepEqual(render(repeating, 1), render(continuous, 1));
   }
 });
+
+test('posture response changes head timing while retaining the same eye target', () => {
+  const sample = rate => {
+    const control = createLookTargetController();
+    control.setTarget({ x: .9, y: -.65 });
+    const pose = { ...neutral };
+    control.apply(pose, neutral, null, 0, .1, rate);
+    return pose;
+  };
+  const slow = sample(.5), fast = sample(2);
+  assert.equal(slow.eyeX, fast.eyeX);
+  assert.equal(slow.eyeY, fast.eyeY);
+  assert.ok(fast.angleX > slow.angleX && fast.angleY > slow.angleY);
+});

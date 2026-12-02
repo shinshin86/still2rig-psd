@@ -33,7 +33,7 @@ export function createLookTargetController() {
       const x = clamp(point.x), y = clamp(point.y);
       if (target?.x !== x || target.y !== y) target = { x, y };
     },
-    apply(params, authored, tracking, trackingWeight, dt) {
+    apply(params, authored, tracking, trackingWeight, dt, headResponse = 1) {
       if (!target && !pose) return;
       if (!pose) pose = {};
       let moving = false;
@@ -46,8 +46,9 @@ export function createLookTargetController() {
           state.mix.value = state.mix.speed = 0;
           state.position.value = state.position.speed = 0;
         } else {
-          follow(state.mix, target ? 1 : 0, rate, dt);
-          follow(state.position, target ? target[coord] * gain : 0, rate, dt);
+          const step = key.startsWith('angle') ? dt * headResponse : dt;
+          follow(state.mix, target ? 1 : 0, rate, step);
+          follow(state.position, target ? target[coord] * gain : 0, rate, step);
           params[key] = clamp(params[key] * (1 - state.mix.value) + state.position.value);
           moving ||= state.mix.value !== 0 || state.mix.speed !== 0 || state.position.value !== 0 || state.position.speed !== 0;
         }

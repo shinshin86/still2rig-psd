@@ -378,6 +378,7 @@ const tuningKeys: Record<TuningInputId, keyof UiMotionTuning> = {
 };
 
 const PARAMETER_GROUP_LABELS: Record<PsdMotionParameterGroup, string> = {
+  style: 'キャラクターの動き方',
   pose: '重心',
   face: '姿勢・上半身',
   eyes: '目・眉',
@@ -577,7 +578,7 @@ function createAdvancedParameterControls(): void {
   const definitions = PSD_MOTION_PARAMETER_DEFINITIONS.filter(
     (definition) => !BASIC_PARAMETER_KEYS.has(definition.key) && !definition.hidden,
   );
-  for (const group of ['pose', 'detail', 'face', 'eyes', 'mouth', 'physics'] as const) {
+  for (const group of ['style', 'pose', 'detail', 'face', 'eyes', 'mouth', 'physics'] as const) {
     const groupDefinitions = definitions.filter((definition) => definition.group === group);
     const details = document.createElement('details');
     details.className = 'parameter-group';
@@ -2160,7 +2161,7 @@ function setCameraConflicts(active: boolean): void {
     control.unavailable.hidden = !missing;
     control.unavailable.textContent = missingOrnament ? 'このPSDでは、揺らせる縦長の髪飾りを検出できませんでした。' :
       detailMissing ? 'この動きに使える独立したパーツがありません。' : missing ? `このPSDには${PARAMETER_LABELS[name]}の絵がありません。` : '';
-    const disabled = !avatar || (control.definition.group === 'detail' && avatar.runtimeKind !== 'extended') ||
+    const disabled = !avatar || (isExtendedMotionGroup(control.definition.group) && avatar.runtimeKind !== 'extended') ||
       missing || (active && trackedParameters.has(name)) || (voiceActive && name === 'mouthOpen');
     control.range.disabled = disabled;
     control.number.disabled = disabled;

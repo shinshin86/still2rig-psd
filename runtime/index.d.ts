@@ -15,6 +15,9 @@ export interface TrackingPose {
 }
 
 export interface PsdAvatar {
+  /** Change posture response (0–1), travel (0–1.5) and secondary settling (0–1).
+   * Defaults are 0.5, 1 and 0.5. Omitted values retain their current setting. */
+  setMotionStyle(settings: { poseResponse?: number; poseStrength?: number; secondarySettling?: number }): void;
   /** Unspecified settings keep their current values. */
   setHairMotion(settings: {
     /** Sway control from 0 to 2. Default 1. */

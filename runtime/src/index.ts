@@ -23,6 +23,13 @@ export const loadAvatar: typeof LoadAvatar = async (canvas, psd) => {
       avatar.setMotionProfile(profile);
       return true;
     },
+    setMotionStyle(settings) {
+      for (const key of ['poseResponse', 'poseStrength', 'secondarySettling'] as const) {
+        const value = settings[key];
+        if (typeof value === 'number' && Number.isFinite(value)) profile.parameters[key] = value;
+      }
+      avatar.setMotionProfile(profile);
+    },
     setHairMotion({ amplitude, periodSeconds, afterMotion, wind }) {
       if (periodSeconds !== undefined && Number.isFinite(periodSeconds)) profile.parameters.hairPeriodSeconds = periodSeconds;
       if (afterMotion !== undefined && Number.isFinite(afterMotion)) profile.parameters.hairAfterMotion = afterMotion;

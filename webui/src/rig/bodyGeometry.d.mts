@@ -20,3 +20,4 @@ interface BodyPose {
 export function measureBody(layers: Layer[], anchors: Anchors): BodyGeometry | null;
 export function solveBodyPose(body: BodyGeometry, yaw: number, pitch: number, roll: number): BodyPose;
 export function projectJoint(out: Float32Array, pose: BodyPose, x: number, y: number, weight: number, depth: number, surface: number): void;
+export function nearestMount(layer: Layer, targetX: number, targetY: number): { x: number; y: number } | null;

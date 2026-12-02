@@ -13,6 +13,9 @@ const PSD_MOTION_PROFILE_STORE_FORMAT =
 const PSD_MOTION_PROFILE_STORE_VERSION = 1 as const;
 
 export interface PsdMotionParameters {
+  poseResponse: number;
+  poseStrength: number;
+  secondarySettling: number;
   weightShift: number;
   weightShiftFollow: number;
   conversationMotion: number;
@@ -94,10 +97,10 @@ export interface PsdMotionParameters {
 }
 
 export type PsdMotionParameterName = keyof PsdMotionParameters;
-export type PsdMotionParameterGroup = 'face' | 'eyes' | 'mouth' | 'physics' | 'detail' | 'pose';
+export type PsdMotionParameterGroup = 'face' | 'eyes' | 'mouth' | 'physics' | 'detail' | 'pose' | 'style';
 
 export function isExtendedMotionGroup(group: PsdMotionParameterGroup): boolean {
-  return group === 'pose' || group === 'detail';
+  return group === 'style' || group === 'pose' || group === 'detail';
 }
 
 export interface PsdMotionParameterDefinition {
@@ -112,6 +115,9 @@ export interface PsdMotionParameterDefinition {
 
 export const PSD_MOTION_PARAMETER_DEFINITIONS: readonly PsdMotionParameterDefinition[] =
   [
+    { key: 'poseResponse', label: '顔と体が動きに反応する速さ', group: 'style', min: 0, max: 1, step: .01 },
+    { key: 'poseStrength', label: '顔と体を動かす大きさ', group: 'style', min: 0, max: 1.5, step: .01 },
+    { key: 'secondarySettling', label: '髪や服の揺れが残る長さ', group: 'style', min: 0, max: 1, step: .01 },
     { key: 'weightShift', label: '左右に重心を移す（−で画面左、＋で画面右）', group: 'pose', min: -1, max: 1, step: 0.01 },
     { key: 'weightShiftFollow', label: '待機中やカメラ使用中に重心が移る強さ', group: 'pose', min: 0, max: 1, step: 0.01 },
     { key: 'conversationMotion', label: '会話に合わせた仕草', group: 'detail', min: 0, max: 1, step: 1, hidden: true },
@@ -409,6 +415,9 @@ export const PSD_MOTION_PARAMETER_DEFINITIONS: readonly PsdMotionParameterDefini
   ];
 
 export const DEFAULT_PSD_MOTION_PARAMETERS: Readonly<PsdMotionParameters> = {
+  poseResponse: .5,
+  poseStrength: 1,
+  secondarySettling: .5,
   weightShift: 0,
   weightShiftFollow: 0.5,
   conversationMotion: 0,
