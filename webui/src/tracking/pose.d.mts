@@ -3,6 +3,7 @@ export interface TrackingInput {
   eyeOpenL: number; eyeOpenR: number; eyeX: number; eyeY: number;
   mouthOpen: number; mouthForm: number; brow: number;
 }
+export type CameraInput = Pick<TrackingInput, 'angleX' | 'angleY' | 'angleZ' | 'body'> & Partial<TrackingInput>;
 export interface RawFace { yaw: number; pitch: number; roll: number; shapes: Record<string, number> }
 export interface TrackingOptions { mirror: boolean; sensitivity: number; smoothing: number }
 export const neutralInput: Readonly<TrackingInput>;
@@ -16,5 +17,5 @@ export class AdaptivePosture {
 export class TrackingPose {
   update(face: RawFace | null, now: number): void;
   calibrate(now: number): boolean;
-  sample(now: number, dt: number, options: TrackingOptions): { input: TrackingInput; weight: number; visible: boolean };
+  sample(now: number, dt: number, options: TrackingOptions): { input: CameraInput; weight: number; visible: boolean };
 }

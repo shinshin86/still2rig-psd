@@ -82,12 +82,20 @@ export function measureBody(layers, anchors) {
   const shirt = layer('topwear'), neck = layer('neck');
   const jaw = overlap(face, neck, limits, width * .085, height * .045);
   const collar = overlap(neck, shirt, limits, width * .055, height * .025);
+  const cheekSpan = Math.min(middleX - left, right - middleX);
+  const pairedEyes = ['L', 'R'].every(side =>
+    layers.some(part => part.bn === 'eyewhite' && part.side === side && !part.synthetic && part.img));
+  const bottom = Math.min(jaw?.y ?? anchors.face.y1, anchors.face.y1);
+  const top = anchors.face.y0;
+  const cheeks = pairedEyes && eyes.length === 2 && cheekSpan > width * .24 &&
+    eyes.every(eye => eye.icx > left && eye.icx < right && eye.icy > top && eye.icy < bottom)
+    ? { left, right, top, bottom, span: cheekSpan } : null;
   overlap(layer('front hair'), layer('back hair'), limits, width * .035, height * .025, anchors.face.y0 + height * .25);
   const shoulders = shirt && collar ? measureShoulders(shirt, collar, width, height) : null;
   // A partial eye pair, narrow overlap or a cropped cheek leaves less room to turn.
   const support = (.68 + .16 * eyes.length) * (mouth ? 1 : .85) *
     (jaw ? .8 + .2 * limit(jaw.width / (.35 * width), 0, 1) : .65);
-  return { width, height, middleX, middleY, jaw, collar, limits, shoulders,
+  return { width, height, middleX, middleY, jaw, collar, limits, shoulders, cheeks,
     leftRange: support * limit(2 * (middleX - left) / width, .45, 1),
     rightRange: support * limit(2 * (right - middleX) / width, .45, 1),
     pivotX: collar?.x ?? anchors.neckPivot.cx, pivotY: collar?.y ?? anchors.neckPivot.cy };
@@ -148,6 +156,7 @@ export function solveBodyPose(body, yaw, pitch, roll) {
   const reachY = neckSpan === null ? body.height * .10 : Math.min(body.height * .19, neckSpan * .32);
   return {
     body, cos, sin,
+    cheekTravel: body.cheeks ? yaw * Math.abs(yaw) * range * body.cheeks.span * .09 : 0,
     rollCosDelta: extraRoll ? Math.cos(z + extraRoll) - cos : 0,
     rollSinDelta: extraRoll ? Math.sin(z + extraRoll) - sin : 0,
     // A frontal drawing already contains both cheeks. Apply only half the
@@ -157,6 +166,18 @@ export function solveBodyPose(body, yaw, pitch, roll) {
     advanceY: -Math.sin(nod) * reachY,
     depthX: yaw * body.width * .105, depthY: -pitch * body.width * .075,
   };
+}
+
+// Both eyes, cheeks and facial drawings share this surface before head rotation.
+// The displacement and its slope vanish at the sides, hairline and jaw.
+export function projectFaceX(pose, x, y) {
+  if (!pose.cheekTravel) return x;
+  const { cheeks, middleX } = pose.body;
+  if (x <= cheeks.left || x >= cheeks.right || y <= cheeks.top || y >= cheeks.bottom) return x;
+  const u = (x - middleX) / (x < middleX ? middleX - cheeks.left : cheeks.right - middleX);
+  const side = 1 - u * u;
+  const v = Math.min(1, 4 * Math.min(y - cheeks.top, cheeks.bottom - y) / (cheeks.bottom - cheeks.top));
+  return x + pose.cheekTravel * side * side * v * v * (3 - 2 * v);
 }
 
 // Write into a reusable point to avoid allocating per mesh vertex. Surface is

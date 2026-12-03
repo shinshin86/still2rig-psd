@@ -1,4 +1,4 @@
-import { readFace, TrackingPose, type TrackingInput, type TrackingOptions } from './pose.mjs';
+import { readFace, TrackingPose, type CameraInput, type TrackingOptions } from './pose.mjs';
 
 type TrackProcessor = new (options: { track: MediaStreamTrack; maxBufferSize: number }) => { readable: ReadableStream<VideoFrame> };
 
@@ -16,7 +16,7 @@ export class FaceCamera {
   private results: number[] = [];
   private pose = new TrackingPose();
   constructor(private video: HTMLVideoElement,
-    private onInput: (input: TrackingInput | null, weight: number) => void,
+    private onInput: (input: CameraInput | null, weight: number) => void,
     private onState: (state: CameraState) => void,
     private onSlow: (slow: boolean) => void = () => {}) {}
   get active() { return this.state === 'starting' || this.state === 'tracking' || this.state === 'missing'; }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { measureBody, projectJoint, solveBodyPose, turnAllowance } from '../webui/src/rig/bodyGeometry.mjs';
+import { measureBody, projectFaceX, projectJoint, solveBodyPose, turnAllowance } from '../webui/src/rig/bodyGeometry.mjs';
 
 import { advanceShoulders, shoulderWeights } from '../webui/src/rig/shoulderTurn.mjs';
 
@@ -19,6 +19,33 @@ const neck = layer('neck', 42, 96, 16, 30);
 const coat = layer('topwear', 25, 115, 60, 40);
 const lips = layer('mouth_open', 45, 75, 10, 5);
 const geometry = measureBody([face, neck, coat, lips], anchors);
+
+test('turns foreshorten the far eye on a shared surface with a fixed outline and jaw', () => {
+  const eyes = [{ ...layer('eyewhite', 29, 47, 12, 6), side: 'L' },
+    { ...layer('eyewhite', 59, 47, 12, 6), side: 'R' }];
+  const body = measureBody([face, neck, coat, lips, ...eyes], anchors);
+  assert.ok(body.cheeks);
+  for (const yaw of [-1, -.4, 0, .4, 1]) {
+    const pose = solveBodyPose(body, yaw, .2, .3);
+    const width = x => projectFaceX(pose, x + 5, 50) - projectFaceX(pose, x - 5, 50);
+    assert.equal(Math.sign(width(35) - width(65)), Math.sign(yaw));
+    for (const x of [35, 50, 65]) for (const y of [body.cheeks.top, body.cheeks.bottom]) {
+      assert.equal(projectFaceX(pose, x, y), x);
+    }
+    for (const y of [30, 50, 78]) {
+      for (const x of [body.cheeks.left, body.cheeks.right]) assert.equal(projectFaceX(pose, x, y), x);
+      for (let x = 10; x < 90; x++) {
+        const projected = projectFaceX(pose, x, y);
+        if (!yaw) assert.equal(projected, x);
+        assert.ok(projectFaceX(pose, x + 1, y) - projected > .85);
+      }
+    }
+  }
+  for (const unavailable of [[eyes[0]], [eyes[0], { ...eyes[1], synthetic: true }]]) {
+    const partial = measureBody([face, neck, coat, lips, ...unavailable], anchors);
+    assert.equal(projectFaceX(solveBodyPose(partial, 1, 0, 0), 50, 50), 50);
+  }
+});
 
 test('diagonal turns preserve the angle between painted facial axes after roll', () => {
   for (const yaw of [-1, .5, 1]) for (const pitch of [-1, .6, 1]) {

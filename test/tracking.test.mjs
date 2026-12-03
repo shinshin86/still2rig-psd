@@ -58,6 +58,66 @@ test('face loss fades after grace interval and calibration needs a recent face',
   assert.equal(pose.sample(2000, 2, options).weight, 0);
 });
 
+test('a corroborated side view holds posture alone and eventually releases it', () => {
+  for (const fps of [15, 60]) {
+    const pose = new TrackingPose();
+    for (let i = 0; i <= fps; i++) {
+      pose.update(face({ eyeBlinkLeft: 1, jawOpen: 1 }, { yaw: -38 }), 1000 * i / fps);
+      pose.sample(1000 * i / fps, 1 / fps, options);
+    }
+    for (let i = 1; i <= 9 * fps; i++) {
+      const state = pose.sample(1000 + 1000 * i / fps, 1 / fps, options);
+      if (i === fps) {
+        assert.equal(state.visible, false);
+        assert.deepEqual(Object.keys(state.input).sort(), ['angleX', 'angleY', 'angleZ', 'body']);
+        assert.ok(state.input.angleX * state.weight < -.8);
+      }
+      if (i === 5 * fps) assert.ok(state.weight > .3 && state.weight < .6);
+      if (i === 9 * fps) assert.equal(state.weight, 0);
+    }
+  }
+});
+
+test('one outlying side view or motion to the opposite side cannot prolong loss', () => {
+  for (const previous of [-40, 0]) {
+    const pose = new TrackingPose();
+    pose.update(face({}, { yaw: previous }), 0);
+    pose.update(face({}, { yaw: 40 }), 100);
+    pose.sample(100, .1, options);
+    assert.equal(pose.sample(2500, 2.4, options).weight, 0);
+  }
+});
+
+test('reacquisition blends from the displayed turn while a fresh blink responds immediately', () => {
+  const pose = new TrackingPose(), settings = { ...options, smoothing: .4 };
+  for (let t = 0; t <= 1000; t += 50) {
+    pose.update(face({ jawOpen: 1 }, { yaw: 40 }), t);
+    pose.sample(t, .05, settings);
+  }
+  let last;
+  for (let t = 1050; t <= 5500; t += 50) last = pose.sample(t, .05, settings);
+  const effective = last.weight * last.input.angleX;
+  pose.update(face({ eyeBlinkLeft: 1 }, { yaw: -40 }), 5550);
+  const first = pose.sample(5610, .11, settings);
+  near(first.weight * first.input.angleX, effective);
+  assert.equal(first.input.eyeOpenL, 0);
+  assert.equal(first.input.mouthOpen, 0);
+  assert.ok(pose.sample(5710, .1, settings).input.angleX < first.input.angleX);
+  near(pose.sample(5810, .1, settings).input.angleX, mapFace(face({}, { yaw: -40 }), null, settings).angleX);
+});
+
+test('calibration and a changed mirror setting clear a held profile', () => {
+  for (const calibrate of [true, false]) {
+    const pose = new TrackingPose();
+    pose.update(face({}, { yaw: 30 }), 0);
+    pose.update(face({}, { yaw: 38 }), 50);
+    pose.sample(50, .05, options);
+    if (calibrate) assert.ok(pose.calibrate(51));
+    const state = pose.sample(2500, 2.45, { ...options, mirror: !calibrate });
+    assert.equal(state.weight, 0);
+  }
+});
+
 function pitchFace(degrees) {
   const a = degrees * Math.PI / 180;
   return readFace([1, 0, 0, 0, 0, Math.cos(a), Math.sin(a), 0, 0, -Math.sin(a), Math.cos(a), 0, 0, 0, 0, 1], []);

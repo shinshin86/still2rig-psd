@@ -76,6 +76,14 @@ export function smoothInput(current, target, dt, smoothing) {
 }
 
 const postureAxes = ['angleX', 'angleY', 'angleZ', 'body'];
+const ease = t => t * t * (3 - 2 * t);
+
+function profileWeight(age, confidence) {
+  if (age <= 500) return 1;
+  if (!confidence) return 0;
+  const release = clamp((age - 500 - 800 * confidence) / (6400 * confidence), 0, 1);
+  return 1 - ease(release);
+}
 
 // Estimate signed speed at the camera cadence. Small alternating errors cancel
 // in the speed estimate, while a sustained turn opens the position filter.
@@ -118,28 +126,69 @@ export class TrackingPose {
   seen = -Infinity;
   input = { ...neutralInput };
   weight = 0;
+  profile = 0;
+  rejoin = null;
+  freshExpressions = false;
   update(face, now) {
-    if (face && now >= this.seen) { this.face = face; this.seen = now; }
+    if (!face || now <= this.seen) return;
+    const gap = now - this.seen;
+    const retained = profileWeight(gap, this.profile);
+    if (gap > 250) {
+      this.rejoin = this.profile > 0 && this.weight > .005 && retained > 0
+        ? { start: null, from: Object.fromEntries(postureAxes.map(key => [key, this.input[key] * this.weight])) }
+        : null;
+    }
+    if (this.face && gap > 500) this.freshExpressions = true;
+    const neutralYaw = this.neutral?.yaw ?? 0;
+    const yaw = delta(face.yaw, neutralYaw);
+    const previous = this.face ? delta(this.face.yaw, neutralYaw) : 0;
+    // Two successive side views support holding a turn through self-occlusion.
+    const corroboration = gap <= 300 ? 1 : this.profile * retained;
+    this.profile = Math.sign(yaw) * previous >= 15
+      ? corroboration * clamp((Math.abs(yaw) - 20) / 15, 0, 1) : 0;
+    this.face = face;
+    this.seen = now;
   }
   calibrate(now) {
     if (!this.face || now - this.seen > 500) return false;
     this.neutral = structuredClone(this.face);
     this.posture.reset();
+    this.profile = 0;
+    this.rejoin = null;
     return true;
   }
   sample(now, dt, options) {
-    const visible = !!this.face && now - this.seen <= 500;
-    if (visible) {
-      if (this.mirror !== options.mirror || this.sensitivity !== options.sensitivity) this.posture.reset();
+    const age = now - this.seen;
+    const visible = !!this.face && age <= 500;
+    if (this.mirror !== options.mirror || this.sensitivity !== options.sensitivity) {
+      this.posture.reset();
+      this.rejoin = null;
+      if (!visible) this.profile = 0;
       this.mirror = options.mirror;
       this.sensitivity = options.sensitivity;
+    }
+    if (visible) {
       const mapped = mapFace(this.face, this.neutral, options);
-      this.input = { ...smoothInput(this.input, mapped, dt, options.smoothing),
+      const expression = this.freshExpressions ? mapped : smoothInput(this.input, mapped, dt, options.smoothing);
+      this.freshExpressions = false;
+      this.input = { ...expression,
         ...this.posture.sample(mapped, this.seen, options.smoothing) };
     }
-    const targetWeight = visible ? 1 : 0;
+    const targetWeight = profileWeight(age, this.profile);
     this.weight += (targetWeight - this.weight) * (1 - Math.exp(-Math.max(0, dt) / 0.15));
     if (!visible && this.weight < 0.005) this.weight = 0;
-    return { input: { ...this.input }, weight: this.weight, visible };
+    if (this.rejoin && this.weight > 0) {
+      // The detector timestamp precedes delivery of the frame to the renderer.
+      this.rejoin.start ??= now;
+      const t = clamp((now - this.rejoin.start) / 180, 0, 1);
+      if (t === 1) this.rejoin = null;
+      else for (const key of postureAxes) {
+        const from = this.rejoin.from[key] / this.weight;
+        this.input[key] = from + (this.input[key] - from) * ease(t);
+      }
+    }
+    // While only the head is supported, let the avatar blink and speak on its own.
+    const input = visible ? { ...this.input } : Object.fromEntries(postureAxes.map(key => [key, this.input[key]]));
+    return { input, weight: this.weight, visible };
   }
 }

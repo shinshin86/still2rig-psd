@@ -1,7 +1,7 @@
 import { expressionParameterNames } from '../../../src/expressionPresets.mjs';
 import type { AvatarRuntimeKind } from './avatarRuntime';
 import type { LookTarget } from './lookTarget.mjs';
-import { measureBody, nearestMount, projectJoint, solveBodyPose, turnAllowance } from './bodyGeometry.mjs';
+import { measureBody, nearestMount, projectFaceX, projectJoint, solveBodyPose, turnAllowance } from './bodyGeometry.mjs';
 import { advanceShoulders, shoulderWeights } from './shoulderTurn.mjs';
 import { ExtendedAvatarMotion } from './extendedAvatarMotion';
 import { advanceHairFollower, createHairFollower, type HairFollower } from './hairFollowThrough';
@@ -920,6 +920,8 @@ function createRenderer(
   let captureFaceInspection = false;
   const inspectionLayers = new Set(['face', 'eyebrow', 'eyelash', 'eyewhite', 'irides', 'eye_close', 'eye_smile',
     ...drawnEyeDefinitions.map(def => def.part)]);
+  const faceSurfaceLayers = new Set([...inspectionLayers, 'nose', 'facedetail', 'blush', 'eyewear',
+    'tears', 'sweat', 'anger_mark']);
   let animationFrame = 0;
   let last = performance.now();
   let breezePhase = last / 1000 * (2 * Math.PI / DEFAULT_PSD_MOTION_PARAMETERS.hairPeriodSeconds);
@@ -1032,6 +1034,7 @@ function createRenderer(
     const base = layer.base;
     const output = layer.cur;
     const isHead = layer.group === 'head';
+    const onCheek = bodyPose?.cheekTravel && (faceSurfaceLayers.has(layer.bn) || layer.bn.startsWith('mouth_'));
     const relief = jointRelief(layer);
     const angleZ = params.angleZ * 0.07;
     const cosZ = Math.cos(angleZ);
@@ -1296,6 +1299,7 @@ function createRenderer(
         y += phraseNod * (anchors.face.y1 - anchors.face.y0) * .023 * headWeight;
         if (bodyPose) {
           const surface = isHead || part === 'earring' || part === 'neck' ? 1 : 0;
+          if (onCheek) x = projectFaceX(bodyPose, x, y);
           projectJoint(jointPoint, bodyPose, x, y, headWeight, (depth - 1) * relief, surface);
           x = jointPoint[0];
           y = jointPoint[1];
