@@ -1,4 +1,4 @@
-import type { CanvasPoint, MotionRegion } from '../../../src/motionRegions.mjs';
+import type { CanvasPoint, MotionRegion, RegionGeometry } from '../../../src/motionRegions.mjs';
 import { createDetailState, sampleDetailMotion } from './detailMotion';
 
 function smooth(n: number) {
@@ -6,7 +6,7 @@ function smooth(n: number) {
   return u * u * (3 - 2 * u);
 }
 
-function edgeWeight([x, y]: CanvasPoint, region: MotionRegion) {
+function edgeWeight([x, y]: CanvasPoint, region: RegionGeometry) {
   let inside = false, nearest = Infinity;
   const points = region.outline;
   for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
@@ -33,7 +33,9 @@ function sample(points: Float32Array, t: number[], axis: number) {
   return points[t[0] + axis] * t[3] + points[t[1] + axis] * t[4] + points[t[2] + axis] * t[5];
 }
 
-function bindRegions(regions: MotionRegion[], base: Float32Array, nx: number, ny: number) {
+type Panel = Omit<MotionRegion, 'folds'> & { lip?: CanvasPoint; stiffness?: number };
+
+function bindRegions(regions: Panel[], base: Float32Array, nx: number, ny: number, canvasHeight: number) {
   const depths: number[] = [];
   const bindings = regions.map(region => {
     const depth = region.parent === undefined ? 0 : depths[region.parent] + 1;
@@ -41,9 +43,15 @@ function bindRegions(regions: MotionRegion[], base: Float32Array, nx: number, ny
     const [x, y] = region.pivot;
     const dx = region.tip[0] - x, dy = region.tip[1] - y;
     const length = Math.hypot(dx, dy);
+    const width = region.lip ? ((region.lip[0] - x) * dy - (region.lip[1] - y) * dx) / length : 0;
+    const stiffness = region.stiffness ?? 1;
+    // Express gravity on the canvas scale so the same crease behaves alike
+    // on a cropped skirt layer and on a full-length garment.
+    const rate = width ? Math.max(.45, Math.min(1.8, Math.sqrt(.075 * canvasHeight * stiffness / length)))
+      : region.material === 'chain' ? .81 : region.material === 'hem' ? .63 : .72;
     const xs = region.outline.map(p => p[0]), ys = region.outline.map(p => p[1]);
     const bounds = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
-    return { region, depth, length, dx, dy, bounds, pivot: triangle(base, nx, ny, x, y), tip: triangle(base, nx, ny, ...region.tip),
+    return { region, depth, length, width, rate, dx, dy, bounds, pivot: triangle(base, nx, ny, x, y), tip: triangle(base, nx, ny, ...region.tip),
       vertices: [] as { index: number; weight: number; along: number }[],
       state: { spring: createDetailState(), lastDrive: 0 } };
   });
@@ -60,7 +68,11 @@ function bindRegions(regions: MotionRegion[], base: Float32Array, nx: number, ny
         if (x < left || x > right || y < top || y > bottom) continue;
         const along = ((x - b.region.pivot[0]) * b.dx + (y - b.region.pivot[1]) * b.dy) / (b.length * b.length);
         if (along <= 0) continue;
-        const weight = edgeWeight([x, y], b.region) * smooth(along * 7);
+        let weight = edgeWeight([x, y], b.region) * smooth(along * 7);
+        if (b.width) {
+          const across = ((x - b.region.pivot[0]) * b.dy - (y - b.region.pivot[1]) * b.dx) / b.length;
+          weight *= smooth(across / b.width) * smooth(along);
+        }
         if (weight <= 0) continue;
         b.vertices.push({ index: i, weight, along: Math.min(1, along) });
         total += weight;
@@ -80,10 +92,17 @@ export type RegionBindings = ReturnType<typeof bindRegions>['bindings'];
 // Subdivide each existing triangle along its own edges. The painted surface
 // outside the outlined regions then follows exactly the original coarse mesh.
 export function createRegionSurface(regions: MotionRegion[], coarse: Float32Array, nx: number, ny: number,
-  image?: { width: number; height: number; data: Uint8ClampedArray }) {
+  image?: { width: number; height: number; data: Uint8ClampedArray },
+  canvasHeight = coarse[coarse.length - 1] - coarse[1]) {
   const width = coarse[coarse.length - 2] - coarse[0];
   const height = coarse[coarse.length - 1] - coarse[1];
-  const spacing = Math.min(...regions.map(region => region.feather / 2));
+  // Append the drawn folds so existing parent indices still refer to the
+  // named regions. Each crease then travels on its already posed support.
+  const panels: Panel[] = [...regions];
+  regions.forEach(({ layer, material, folds }, parent) => {
+    for (const fold of folds ?? []) panels.push({ ...fold, layer, material, parent });
+  });
+  const spacing = Math.min(...panels.map(region => region.feather / 2));
   const subdivisions = Math.max(1, Math.min(Math.floor(180 / Math.max(nx, ny)),
     Math.ceil(Math.max(width / nx, height / ny) / spacing)));
   const cols = nx * subdivisions, rows = ny * subdivisions;
@@ -108,7 +127,7 @@ export function createRegionSurface(regions: MotionRegion[], coarse: Float32Arra
       }
     }
   }
-  const { bindings, levels } = bindRegions(regions, base, cols, rows);
+  const { bindings, levels } = bindRegions(panels, base, cols, rows, canvasHeight);
   const painted = new Uint8Array(rows * cols).fill(image ? 0 : 1);
   if (image) {
     for (let y = 0; y < image.height; y++) {
@@ -194,16 +213,35 @@ function movePanel(b: RegionBindings[number], reference: Float32Array, points: F
   // A skirt turns with the hips even when its central pin barely translates.
   // Feed that turn to the follower so a held pose can still settle.
   const drive = (rootX - region.pivot[0]) / b.length - tilt + (hem ? .31 * bodyTurn : 0);
-  const rate = chain ? .81 : hem ? .63 : .72;
   const from = state.spring.ready ? state.lastDrive : drive;
   const steps = Math.max(1, Math.ceil(elapsed * 120 - 1e-7));
   let response = { ornament: 0, hem: 0, cloth: 0 };
   for (let step = 1; step <= steps; step++) {
     const target = from + (drive - from) * step / steps;
-    response = sampleDetailMotion(state.spring, rate * elapsed / steps, target, target, 0, strength > 0 ? 1 : 0, 0, lag, settling);
+    response = sampleDetailMotion(state.spring, b.rate * elapsed / steps, target, target, 0, strength > 0 ? 1 : 0, 0, lag, settling);
   }
   state.lastDrive = drive;
   if (!strength) return;
+  if (b.width) {
+    // Project an opening fold around its drawn crease. Mirrored lips open
+    // and close on opposite turns. Only vertices on the free side are bound.
+    const axisLength = Math.hypot(axisX, axisY);
+    if (axisLength < .0001) return;
+    const load = response.hem + .3 * response.cloth - .45 * Math.sin(tilt);
+    const opening = .78 * Math.tanh(load * strength / (region.stiffness ?? 1)) * Math.sign(b.width);
+    const sin = Math.sin(opening), cos = Math.cos(opening);
+    // The resting fold is angled into the picture plane. Its projected width
+    // changes with rotation, and the free hem lifts as the fold closes.
+    const spread = b.width * (cos - 1 - 1.25 * sin);
+    const lift = -.50 * Math.abs(b.width) * (sin + 1.25 * (cos - 1));
+    const x = (axisY * spread + axisX * lift) / axisLength;
+    const y = (-axisX * spread + axisY * lift) / axisLength;
+    for (const { index, weight } of b.vertices) {
+      points[index] += x * weight;
+      points[index + 1] += y * weight;
+    }
+    return;
+  }
   // Counter the parent's roll at rest. A chain rotates around its pin; cloth
   // carries the bend from its middle towards a later, more mobile free edge.
   const limit = chain ? .64 : hem ? .25 : .43;

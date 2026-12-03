@@ -82,6 +82,19 @@ set `parent` to the ribbon's zero-based region index on the same layer. List
 the ribbon first. The charm swings from the displaced attachment. Each pass
 limits local stretching and compression where the mesh carries visible paint.
 
+For ruffles and stacked fabric, a `hem` region accepts a `folds` array. Each
+fold uses the same canvas coordinate system, outline and feather convention as
+a region. Trace `pivot` to `tip` along the painted crease, then place `lip` on
+the loose edge to one side. For example, a vertical crease from `[120, 260]`
+to `[120, 300]` with a lip at `[138, 300]` opens on the right. Keep the outline
+inside the visible fabric where another tier or a leg touches it. The crease
+follows its panel while the projected width and height of the lip respond to
+the turn. Shorter creases respond faster. Use optional `stiffness` from 0.4
+to 2.5 (default 1) to distinguish soft cloth from stiff trim of the same
+length. The PSD can carry up to 32 folds. Folds share the painted surface and
+draw order of their panel. Revealing cloth hidden behind an overlap requires
+separately drawn backing.
+
 When the ownership split puts an exposed accessory across multiple layers,
 `split-rig-layers` accepts a canvas-sized binary grayscale
 `input/headwear-mask.png`. White transfers the visible drawing into headwear.

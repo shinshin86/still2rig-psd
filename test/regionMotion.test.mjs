@@ -87,3 +87,44 @@ test('a charm stays attached to the bending ribbon and has its own motion below 
   }
   assert.ok(pinTravel > 1 && swing > .5);
 });
+
+test('adjacent pleats open on the drawn side of each crease, and settle at rest', () => {
+  const left = { pivot: [38, 48], tip: [38, 80], lip: [22, 80],
+    outline: [[8, 40], [40, 40], [40, 96], [8, 96]], feather: 4, stiffness: .65 };
+  const right = { pivot: [62, 48], tip: [62, 80], lip: [78, 80],
+    outline: [[60, 40], [92, 40], [92, 96], [60, 96]], feather: 4, stiffness: 1.6 };
+  const support = { layer: 'skirt', material: 'hem', pivot: [50, 8], tip: [50, 80],
+    outline: [[2, 2], [98, 2], [98, 98], [2, 98]], feather: 4, folds: [left, right] };
+  function openings(fps) {
+    const mesh = createRegionSurface([support], base, 1, 1);
+    function vertex(x, y) {
+      const i = mesh.cur.findIndex((v, n) => !(n % 2) && Math.abs(v - x) < .001 && Math.abs(mesh.cur[n+1] - y) < .001);
+      assert.ok(i >= 0);
+      return i;
+    }
+    const lips = [vertex(...left.lip), vertex(...right.lip)];
+    const pinned = [vertex(...left.tip), vertex(...right.tip), vertex(...left.pivot), vertex(50, 84)];
+    const widths = [];
+    for (let frame = 0; frame <= fps * 5; frame++) {
+      const t = frame / fps;
+      const turn = Math.min(1, t * 3) - Math.min(1, Math.max(0, t - 1) * 3);
+      projectRegionSurface(mesh, base);
+      moveRegions(mesh, 1/fps, 1, 1, 1, .5, 1, 0, turn);
+      for (const i of pinned) {
+        assert.equal(mesh.cur[i], mesh.reference[i]);
+        assert.equal(mesh.cur[i+1], mesh.reference[i+1]);
+      }
+      if (frame % (fps / 30) === 0) {
+        widths.push(lips.map((i, side) => (side === 0 ? -1 : 1) * (mesh.cur[i] - mesh.reference[i])));
+      }
+    }
+    return widths;
+  }
+  const at60 = openings(60), at30 = openings(30);
+  assert.ok(at60.some(([a, b]) => a * b < -1));
+  assert.ok(at60.some(([a, b]) => Math.abs(a + b) > 1));
+  assert.ok(at60.at(-1).every(v => Math.abs(v) < .05));
+  for (let frame = 0; frame < at30.length; frame++) {
+    assert.ok(at30[frame].every((v, i) => Math.abs(v - at60[frame][i]) < .4));
+  }
+});

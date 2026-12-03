@@ -526,7 +526,7 @@ function createRenderLayer(
 
   const typedIndices = new Uint16Array(indices);
   layer.base = base;
-  if (authored?.length) layer.surface = createRegionSurface(authored, base, nx, ny, layer.img);
+  if (authored?.length) layer.surface = createRegionSurface(authored, base, nx, ny, layer.img, canvasHeight);
   const part = layer.detailPart;
   if (motion && (part === 'shirt' || part === 'skirt' || layer.bn === 'sleeve')) {
     const kind = layer.bn === 'sleeve' ? 'sleeve' : part === 'skirt' ? 'skirt' : 'shirt';
