@@ -360,11 +360,6 @@ tools may have additional terms.
 
 See [NOTICE.md](NOTICE.md) for third-party notices.
 
-PSD2Live's distinction between supported and freely moving fabric informed our
-clothing motion. The preview uses its own implementation to move cuffs and hems
-according to the shape of each garment in the PSD.
-[PSD2Live](https://github.com/tsunehimatoi/psd2live) · [Upstream component licenses](https://github.com/tsunehimatoi/psd2live/blob/14acb3b2cb955f0d03a0ebbba34b10e9591a6b06/README.en.md#license)
-
 ## Documentation
 
 - [Codex and Colab workflow](docs/codex-workflow.md)

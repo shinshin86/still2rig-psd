@@ -336,11 +336,6 @@ Apache-2.0プロジェクトです。プレビューにはMITライセンスのA
 
 第三者ライセンスについては[NOTICE.md](NOTICE.md)を参照してください。
 
-衣服の揺れを作る際、布の固定部分と自由に動く部分を分ける考え方を
-PSD2Liveから学びました。本プレビューでは、PSDに描かれた服の輪郭に合わせて
-袖口や裾を動かす処理を独自に実装しています。
-[PSD2Live](https://github.com/tsunehimatoi/psd2live)・[PSD2Liveのライセンス一覧](https://github.com/tsunehimatoi/psd2live/blob/14acb3b2cb955f0d03a0ebbba34b10e9591a6b06/README.en.md#license)
-
 ## 関連ドキュメント
 
 - [CodexとColabの処理手順](docs/codex-workflow.md)
