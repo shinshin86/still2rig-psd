@@ -37,6 +37,8 @@ Treat this folder as a future public repository.
   trustworthy blink or opposite mouth state from a neutral image.
 - Missing or placeholder expression layers must keep `productionReady=false`.
 - Body layers must remain behind neck and face in back-to-front PSD order.
+- 振り向きの途中でも、目の形と鼻・口・顎の位置関係がその子らしく見えること。
+  左右に振り向く動画で、正面から横を向くまで顔の各部が輪郭と一緒に自然に動くかを確認する。
 - Do not claim paper-slip, seam, or hair-motion quality without a passing
   `npm run still2rig-psd -- motion-qa JOB` report for the current PSD. The
   report covers the built-in preview renderer only.
