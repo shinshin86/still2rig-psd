@@ -17,7 +17,7 @@ test('neutral calibration, angular wrap, angle bounds and mirror', () => {
   const neutral = face({}, { yaw: 179 });
   const mapped = mapFace(current, neutral, options);
   near(mapped.angleX, 2 / 20);
-  assert.equal(mapped.angleY, -1); assert.equal(mapped.angleZ, 1);
+  assert.equal(mapped.angleY, -1); assert.equal(mapped.angleZ, -1);
   near(mapFace(current, neutral, { ...options, mirror: true }).angleX, -mapped.angleX);
   const self = mapFace(current, current, options);
   near(self.angleX, 0); near(self.angleY, 0); near(self.angleZ, 0);
@@ -87,20 +87,20 @@ test('sensitivity supports three while the full head limit remains unchanged', (
   }
   near(mapFace(small, null, { ...options, sensitivity: 100 }).angleX, maximum.angleX);
   const limited = mapFace(face({}, { yaw: 80, pitch: -80, roll: 80 }), null, { ...options, sensitivity: 3 });
-  for (const key of ['angleX', 'angleY', 'angleZ']) near(limited[key], 1);
+  near(limited.angleX, 1); near(limited.angleY, 1); near(limited.angleZ, -1);
 });
 test('horizontal pose, gaze and tilt flip together when mirroring is enabled', () => {
   const sample = face({ eyeLookOutRight: 0.4, eyeLookInLeft: 0.4 }, { yaw: 10, roll: 10 });
   const direct = mapFace(sample, null, options);
   const mirrored = mapFace(sample, null, { ...options, mirror: true });
   for (const key of ['angleX', 'angleZ', 'eyeX']) {
-    assert.ok(direct[key] > 0);
     near(mirrored[key], -direct[key]);
   }
+  assert.ok(direct.angleX > 0 && direct.eyeX > 0 && direct.angleZ < 0);
 });
 
 test('body motion and small gaze scores receive the stronger mapping', () => {
-  const mapped = mapFace(face({ eyeLookOutRight: 0.15, eyeLookUpLeft: 0.2, eyeLookUpRight: 0.2 }, { yaw: 20, roll: 20 }), null, options);
+  const mapped = mapFace(face({ eyeLookOutRight: 0.15, eyeLookUpLeft: 0.2, eyeLookUpRight: 0.2 }, { yaw: 55, roll: -60 }), null, options);
   near(mapped.angleX, 1); near(mapped.angleZ, 1); near(mapped.body, 0.5);
   near(mapped.eyeX, 0.3); near(mapped.eyeY, -0.4);
 });
@@ -112,8 +112,9 @@ test('raw camera cadence suppresses still jitter and responds faster to a delibe
     for (let n = 0; n < fps * 3; n++) {
       const time = n * 1000 / fps;
       const angleX = n >= fps * 2 ? 1 : n === 0 ? 0 : (n % 2 ? .01 : -.01);
+      const yaw = n >= fps * 2 ? 55 : angleX * 20;
       const eyeBlinkLeft = n === fps * 2 ? 1 : 0;
-      pose.update(face({ eyeBlinkLeft }, { yaw: angleX * 20 }), time);
+      pose.update(face({ eyeBlinkLeft }, { yaw }), time);
       const { input } = pose.sample(time, 1 / fps, settings);
       fixed = smoothInput(fixed, { angleX }, 1 / fps, settings.smoothing);
       assert.equal(input.eyeOpenL, 1 - eyeBlinkLeft);
@@ -143,10 +144,40 @@ test('sparse inputs, disabled smoothing and reacquisition each reset their own p
   assert.equal(posture.sample({ angleX: -.2 }, 600, .5).angleX, -.2);
 
   const pose = new TrackingPose();
-  pose.update(face({}, { yaw: 12 }), 300);
-  pose.update(face({}, { yaw: -12 }), 290);
-  assert.equal(pose.sample(310, .01, options).input.angleX, .6);
-  assert.equal(pose.sample(320, .01, { ...options, mirror: true }).input.angleX, -.6);
+  pose.update(face({}, { yaw: 4 }), 300);
+  pose.update(face({}, { yaw: -4 }), 290);
+  assert.equal(pose.sample(310, .01, options).input.angleX, .2);
+  assert.equal(pose.sample(320, .01, { ...options, mirror: true }).input.angleX, -.2);
   assert.ok(pose.calibrate(325));
   assert.equal(pose.sample(330, .01, options).input.angleX, 0);
+});
+
+test('large turns use the remaining PSD travel without changing small movements or introducing a jump', () => {
+  for (const gain of [.25, 1, 1.5, 3]) {
+    const settings = { ...options, sensitivity: gain };
+    for (const [key, raw, end, sign] of [['angleX', 'yaw', 55, 1], ['angleY', 'pitch', 35, -1], ['angleZ', 'roll', 60, -1]]) {
+      const value = degrees => sign * mapFace(face({}, { [raw]: degrees }), null, settings)[key];
+      const limit = Math.max(20 / gain, end);
+      near(value(4), 4 * gain / 20);
+      assert.ok(Math.abs((value(4.001) - value(4)) / .001 - gain / 20) < .0001);
+      for (let degree = 1; degree <= limit; degree++) {
+        assert.ok(value(degree) > value(degree - 1));
+        near(value(-degree), -value(degree));
+      }
+      near(value(limit), 1);
+      near(value(90), 1);
+    }
+  }
+});
+
+test('the avatar tilts in the same direction as the camera eye line, including mirror and calibration', () => {
+  const rotation = angle => {
+    const a = Math.PI * angle / 180, c = Math.cos(a), s = Math.sin(a);
+    return readFace([c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1], []);
+  };
+  for (const turn of [-40, 40]) for (const mirror of [true, false]) {
+    const mapped = mapFace(rotation(10 + turn), rotation(10), { ...options, mirror });
+    const screenSlope = -Math.sin(turn * Math.PI / 180) * (mirror ? -1 : 1);
+    assert.equal(Math.sign(mapped.angleZ), Math.sign(screenSlope));
+  }
 });

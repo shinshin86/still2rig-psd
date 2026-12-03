@@ -16,7 +16,7 @@ interface BodyGeometry {
   jaw: Contact | null; collar: Contact | null;
 }
 interface BodyPose {
-  body: BodyGeometry; cos: number; sin: number; narrowX: number; narrowY: number;
+  body: BodyGeometry; cos: number; sin: number; rollCosDelta: number; rollSinDelta: number; narrowX: number; narrowY: number;
   advanceX: number; advanceY: number; depthX: number; depthY: number;
 }
 export function measureBody(layers: Layer[], anchors: Anchors): BodyGeometry | null;

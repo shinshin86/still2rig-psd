@@ -23,6 +23,21 @@ export function readFace(matrix, categories) {
   };
 }
 
+// Preserve the sensitivity near the calibrated pose. Beyond four degrees,
+// gradually use the remaining travel so a larger turn can still be followed.
+function headTravel(degrees, gain, fullTurn) {
+  if (!Number.isFinite(degrees)) return 0;
+  const linearSpan = 20 / gain;
+  const limit = Math.max(linearSpan, fullTurn);
+  const magnitude = Math.abs(degrees);
+  if (magnitude <= 4) return degrees / linearSpan;
+  if (magnitude >= limit) return Math.sign(degrees);
+  const offset = magnitude - 4;
+  const remaining = linearSpan - 4;
+  const progress = offset / (remaining + offset * (1 - remaining / (limit - 4)));
+  return Math.sign(degrees) * (4 + remaining * progress) / linearSpan;
+}
+
 export function mapFace(face, neutral, options) {
   const sample = name => face.shapes[name] ?? 0;
   const base = name => neutral?.shapes[name] ?? 0;
@@ -30,11 +45,11 @@ export function mapFace(face, neutral, options) {
   const pair = prefix => (change(`${prefix}Left`) + change(`${prefix}Right`)) / 2;
   const direction = options.mirror ? -1 : 1;
   const gain = clamp(options.sensitivity, 0.25, 3);
-  // Full travel represents 20 degrees at unit sensitivity.
-  const angleX = clamp(delta(face.yaw, neutral?.yaw ?? 0) / 20 * gain * direction);
+  const angleX = headTravel(delta(face.yaw, neutral?.yaw ?? 0), gain, 55) * direction;
   // Upward pitch is negative; positive renderer angleY lifts the face.
-  const angleY = clamp(-delta(face.pitch, neutral?.pitch ?? 0) / 20 * gain);
-  const angleZ = clamp(delta(face.roll, neutral?.roll ?? 0) / 20 * gain * direction);
+  const angleY = headTravel(-delta(face.pitch, neutral?.pitch ?? 0), gain, 35);
+  // Camera rotation is counterclockwise in Y-up space; canvas roll is clockwise.
+  const angleZ = headTravel(-delta(face.roll, neutral?.roll ?? 0), gain, 60) * direction;
   const eye = side => {
     const blink = sample(`eyeBlink${side}`);
     return blink >= 0.8 ? 0 : clamp((1 - blink) / Math.max(0.2, 1 - base(`eyeBlink${side}`)), 0, 1);

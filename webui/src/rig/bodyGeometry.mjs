@@ -138,10 +138,18 @@ export function solveBodyPose(body, yaw, pitch, roll) {
   // The strip of paint between the jaw and collar has to absorb the
   // displacement. A large face on a short neck needs a shorter lever.
   const neckSpan = body.jaw && body.collar ? Math.max(0, body.collar.y - body.jaw.y) : null;
+  // Add roll around the jaw only when both contacts have enough paint.
+  // This keeps the chin attached even when the forehead travels much farther.
+  const support = body.jaw && body.collar ? limit(Math.min(
+    neckSpan / (body.height * .18), Math.min(body.jaw.width, body.collar.width) / (body.width * .30)), 0, 1) : 0;
+  const t = limit((Math.abs(roll) - .35) / .65, 0, 1);
+  const extraRoll = Math.sign(roll) * .13 * support * t * t * (3 - 2 * t);
   const reachX = neckSpan === null ? body.width * .15 : Math.min(body.width * .30, neckSpan * .55);
   const reachY = neckSpan === null ? body.height * .10 : Math.min(body.height * .19, neckSpan * .32);
   return {
     body, cos, sin,
+    rollCosDelta: extraRoll ? Math.cos(z + extraRoll) - cos : 0,
+    rollSinDelta: extraRoll ? Math.sin(z + extraRoll) - sin : 0,
     // A frontal drawing already contains both cheeks. Apply only half the
     // plane's foreshortening so a turn doesn't squeeze the painted eye span.
     narrowX: (Math.cos(turn) - 1) * .5, narrowY: (Math.cos(nod) - 1) * .5,
@@ -162,6 +170,14 @@ export function projectJoint(out, pose, x, y, weight, depth, surface) {
   const py = surface * (y - body.middleY) * pose.narrowY;
   out[0] = x + weight * ((cos - 1) * rx - sin * ry + cos * px - sin * py + pose.advanceX + depth * pose.depthX);
   out[1] = y + weight * (sin * rx + (cos - 1) * ry + sin * px + cos * py + pose.advanceY + depth * pose.depthY);
+  if (surface && pose.rollSinDelta && weight > .16) {
+    // The neck shares the body's .16 influence at the collar and the skull's
+    // full influence at the jaw. Only the latter receives the added rotation.
+    const upper = surface * (weight - .16) / .84;
+    const jx = x + px - body.jaw.x, jy = y + py - body.jaw.y;
+    out[0] += upper * (pose.rollCosDelta * jx - pose.rollSinDelta * jy);
+    out[1] += upper * (pose.rollSinDelta * jx + pose.rollCosDelta * jy);
+  }
 }
 
 // Find a painted attachment near the anatomical support. Transparent corners

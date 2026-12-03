@@ -141,3 +141,26 @@ test('shoulders settle across reversals, explicit body commands and different fr
   for (let n = 0; n < 120; n++) advanceShoulders(turn, 0, 0, 0, 1 / 60);
   assert.ok(Math.abs(turn.turn) < 1e-8 && Math.abs(turn.velocity) < 1e-7);
 });
+
+test('wide roll rotates the painted head around the jaw while keeping the collar and body on their original path', () => {
+  const wide = { ...geometry, width: 80, height: 100,
+    jaw: { x: 49, y: 94, width: 28 }, collar: { x: 51, y: 115, width: 26 } };
+  const point = (pose, x, y, weight, surface) => {
+    const out = [0, 0];
+    projectJoint(out, pose, x, y, weight, 0, surface);
+    return out;
+  };
+  for (const sign of [-1, 1]) {
+    const full = solveBodyPose(wide, 0, 0, sign);
+    const base = { ...full, rollCosDelta: 0, rollSinDelta: 0 };
+    assert.deepEqual(point(full, 49, 94, 1, 1), point(base, 49, 94, 1, 1));
+    assert.deepEqual(point(full, 51, 115, .16, 1), point(base, 51, 115, .16, 1));
+    assert.deepEqual(point(full, 30, 120, .16, 0), point(base, 30, 120, .16, 0));
+    const [ax, ay] = point(full, 30, 55, 1, 1), [bx, by] = point(full, 70, 55, 1, 1);
+    assert.ok(Math.abs(Math.hypot(bx - ax, by - ay) - 40) < 1e-8);
+    assert.ok(Math.abs(Math.atan2(by - ay, bx - ax) - sign * .20) < 1e-8);
+    assert.equal(solveBodyPose(wide, 0, 0, sign * .3).rollSinDelta, 0);
+    assert.equal(solveBodyPose({ ...wide, collar: null }, 0, 0, sign).rollSinDelta, 0);
+    assert.ok(Math.abs(solveBodyPose({ ...wide, jaw: { ...wide.jaw, width: 2 } }, 0, 0, sign).rollSinDelta) < .02);
+  }
+});
