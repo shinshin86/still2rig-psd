@@ -30,6 +30,27 @@ def landmarks():
 
 
 class Rules(unittest.TestCase):
+    def test_exterior_alpha_requires_registered_colors_and_respects_other_layers(self):
+        from split_ownership_layers import restore_exposed_edges
+        source = Image.new('RGBA', (12, 10))
+        source.paste((255, 255, 255, 224), (2, 2, 10, 8))
+        ImageDraw.Draw(source).point((4, 5), fill=(36, 48, 64, 255))
+        registered = Image.new('RGBA', source.size, 'white')
+        registered.alpha_composite(source)
+        garment = Image.new('RGBA', source.size)
+        garment.paste((255, 255, 255, 255), (3, 3, 9, 7))
+        garment.putpixel((4, 5), source.getpixel((4, 5)))
+        other = Image.new('RGBA', source.size)
+        other.putpixel((8, 4), (255, 255, 255, 255))
+        previous = Image.alpha_composite(garment, other)
+        layers = {'topwear': garment, 'face': other}
+        composite, _ = restore_exposed_edges(layers, previous, source, registered)
+        self.assertEqual(composite.getpixel((2, 4)), source.getpixel((2, 4)))
+        self.assertEqual(garment.getpixel((8, 4)), (255, 255, 255, 255))
+        registered.putpixel((1, 1), (0, 0, 0, 255))
+        with self.assertRaises(ValueError):
+            restore_exposed_edges(layers, previous, source, registered)
+
     def test_adopted_eye_registration_requires_identical_ink_and_preserves_every_line(self):
         from overlay_expression import register_adopted_closed_eyes
         art=Image.new('RGBA',(200,100));outline=Image.new('RGBA',art.size)

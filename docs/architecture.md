@@ -42,3 +42,44 @@ may appear only in ignored runtime state or terminal output.
   their evidence to a job report.
 - The built-in `webui/` can add renderer-specific capture adapters without
   changing PSD assembly or exposing the rest of the job workspace.
+
+## Motion regions in a PSD
+
+To mark a free end on an existing drawing, place `motion-regions.json` in the
+job's `input/` directory before running `finalize` or `repair`. The builder
+embeds these coordinates in the PSD's XMP resource. The WebUI and the browser
+runtime read them from the PSD. Older PSDs use the existing part detection.
+
+```json
+{
+  "version": 1,
+  "canvas": [320, 480],
+  "regions": [{
+    "layer": "headwear",
+    "material": "chain",
+    "pivot": [230, 80],
+    "tip": [230, 125],
+    "outline": [[215, 72], [245, 72], [246, 140], [214, 140]],
+    "feather": 6
+  }]
+}
+```
+
+Use canvas pixels measured from the top left. The pivot is the fixed attachment
+and the tip is a point on the neutral drawing. Outline the movable paint and
+leave room beyond an exposed edge. The effect fades to zero inside the polygon
+boundary over `feather` pixels. Painted joints, hands and legs should lie
+outside the region. For overlapping regions the stronger weight owns the vertex.
+Supported combinations are `chain` or `ribbon` on `headwear`, and `hem` on
+`topwear`, `bottomwear` or `skirt`. Headwear annotations replace automatic
+pendant detection on that layer.
+
+When the ownership split puts an exposed accessory across multiple layers,
+`split-rig-layers` accepts a canvas-sized binary grayscale
+`input/headwear-mask.png`. White transfers the visible drawing into headwear.
+Use this only for exposed artwork with no required backing at the cut.
+If the registered input was made by compositing a transparent original on white,
+`input/exterior-rgba.png` can supply original edge coverage. It must reproduce
+the registered white image exactly. These two optional inputs are recorded by
+hash in the ownership report. Rerun `split-rig-layers` before rebuilding the PSD
+after changing either file.

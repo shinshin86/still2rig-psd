@@ -5,6 +5,7 @@ import { measureBody, nearestMount, projectJoint, solveBodyPose, turnAllowance }
 import { advanceShoulders, shoulderWeights } from './shoulderTurn.mjs';
 import { ExtendedAvatarMotion } from './extendedAvatarMotion';
 import { advanceHairFollower, createHairFollower, type HairFollower } from './hairFollowThrough';
+import { createRegionSurface, projectRegionSurface, moveRegions, type RegionBindings } from './regionMotion';
 import { findHangingHeadwear, type Pendant } from './hangingHeadwear.mjs';
 import { createGarmentWeightField } from './garmentWeights.mjs';
 import { distanceToPaint } from './garmentContact';
@@ -90,6 +91,7 @@ interface StrandSpring {
 }
 
 interface RenderLayer extends Anime25RigLayer {
+  surface?: ReturnType<typeof createRegionSurface>;
   fabric?: { freedom: Float32Array; reach: number; hemFollow: number; cellDiagonal: number };
   armJoint?: { clearance: Float32Array; depth: number };
   mount?: MotionMount;
@@ -148,6 +150,7 @@ interface MotionParams extends PsdMotionParameters {
 interface AnimationState extends Partial<ReturnType<ExtendedAvatarMotion['snapshot']>> {
   shoulderState?: { turn: number; velocity: number };
   mountStates?: DetailState[];
+  regionStates?: Map<string, RegionBindings[number]['state'][]>;
   breezePhase: number;
   eyeSlots?: Record<'L'|'R', EyeDrawingSnapshot>;
   eyeDrawings?: Record<'L' | 'R', EyeDrawing>;
@@ -166,6 +169,7 @@ export type AvatarTrackingInput = Partial<TrackingInput> & { estimatedBody?: num
 export interface Anime25RigAvatar {
   readonly runtimeKind: AvatarRuntimeKind;
   hasHangingHeadwear: () => boolean;
+  hasAuthoredHem: () => boolean;
   hasWeightShift: () => boolean;
   setFaceInspectionCapture: (enabled: boolean) => void;
   getFaceInspectionFrame: () => { width: number; height: number; data: Uint8ClampedArray } | null;
@@ -466,6 +470,7 @@ function createRenderLayer(
     layer.bn.startsWith('mouth_') ? 40 : 2;
   const minWidth = pendants?.reduce((min, shape) => Math.min(min, shape.right - shape.left), Infinity) ?? Infinity;
   const minHeight = pendants?.reduce((min, shape) => Math.min(min, shape.bottom - shape.top), Infinity) ?? Infinity;
+  const authored = motion ? layer.motionRegions : undefined;
   const nx = Math.max(eyeGrid, Math.round(layer.w / cell), Math.min(128, Math.ceil(3 * layer.img.width / minWidth)));
   const ny = Math.max(eyeGrid, Math.round(layer.h / cell), Math.min(128, Math.ceil(18 * layer.img.height / minHeight)));
   const vertexCount = (nx + 1) * (ny + 1);
@@ -521,6 +526,7 @@ function createRenderLayer(
 
   const typedIndices = new Uint16Array(indices);
   layer.base = base;
+  if (authored?.length) layer.surface = createRegionSurface(authored, base, nx, ny);
   const part = layer.detailPart;
   if (motion && (part === 'shirt' || part === 'skirt' || layer.bn === 'sleeve')) {
     const kind = layer.bn === 'sleeve' ? 'sleeve' : part === 'skirt' ? 'skirt' : 'shirt';
@@ -557,7 +563,7 @@ function createRenderLayer(
   layer.lidShade = new Float32Array(vertexCount);
   layer.uv = uv;
   layer.indices = typedIndices;
-  layer.nIdx = indices.length;
+  layer.nIdx = layer.surface?.indices.length ?? indices.length;
 
   if (layer.strands?.length) {
     const strands = layer.strands;
@@ -635,11 +641,11 @@ function createRenderLayer(
   layer.ibo = createBuffer(gl);
 
   gl.bindBuffer(gl.ARRAY_BUFFER, layer.vboUV);
-  gl.bufferData(gl.ARRAY_BUFFER, uv, gl.STATIC_DRAW);
+  gl.bufferData(gl.ARRAY_BUFFER, layer.surface?.uv ?? uv, gl.STATIC_DRAW);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, layer.ibo);
   gl.bufferData(
     gl.ELEMENT_ARRAY_BUFFER,
-    typedIndices,
+    layer.surface?.indices ?? typedIndices,
     gl.STATIC_DRAW,
   );
 
@@ -690,7 +696,7 @@ function prepareExtendedMeshes(layers: RenderLayer[], gl: WebGLRenderingContext,
   }
   const headwearMeshes: { index: number; original: RenderLayer; articulated: RenderLayer }[] = [];
   for (const [index, original] of layers.entries()) {
-    if (original.bn !== 'headwear') continue;
+    if (original.bn !== 'headwear' || original.surface) continue;
     const facePixels = (anchors.face.y1 - anchors.face.y0) * original.img.height / original.h;
     const pendants = findHangingHeadwear(original.img, facePixels);
     if (!pendants.length) continue;
@@ -974,29 +980,30 @@ function createRenderer(
   }
 
   function layerContainsPoint(layer: RenderLayer, x: number, y: number): boolean {
-    for (let index = 0; index < layer.indices.length; index += 3) {
-      const ia = layer.indices[index]!;
-      const ib = layer.indices[index + 1]!;
-      const ic = layer.indices[index + 2]!;
+    const mesh = layer.surface ?? layer;
+    for (let index = 0; index < mesh.indices.length; index += 3) {
+      const ia = mesh.indices[index]!;
+      const ib = mesh.indices[index + 1]!;
+      const ic = mesh.indices[index + 2]!;
       const weights = pointInTriangle(
         x,
         y,
-        layer.cur[ia * 2]!,
-        layer.cur[ia * 2 + 1]!,
-        layer.cur[ib * 2]!,
-        layer.cur[ib * 2 + 1]!,
-        layer.cur[ic * 2]!,
-        layer.cur[ic * 2 + 1]!,
+        mesh.cur[ia * 2]!,
+        mesh.cur[ia * 2 + 1]!,
+        mesh.cur[ib * 2]!,
+        mesh.cur[ib * 2 + 1]!,
+        mesh.cur[ic * 2]!,
+        mesh.cur[ic * 2 + 1]!,
       );
       if (!weights) continue;
       const u =
-        layer.uv[ia * 2]! * weights[0] +
-        layer.uv[ib * 2]! * weights[1] +
-        layer.uv[ic * 2]! * weights[2];
+        mesh.uv[ia * 2]! * weights[0] +
+        mesh.uv[ib * 2]! * weights[1] +
+        mesh.uv[ic * 2]! * weights[2];
       const v =
-        layer.uv[ia * 2 + 1]! * weights[0] +
-        layer.uv[ib * 2 + 1]! * weights[1] +
-        layer.uv[ic * 2 + 1]! * weights[2];
+        mesh.uv[ia * 2 + 1]! * weights[0] +
+        mesh.uv[ib * 2 + 1]! * weights[1] +
+        mesh.uv[ic * 2 + 1]! * weights[2];
       const imageX = clamp(Math.round(u * (layer.img.width - 1)), 0, layer.img.width - 1);
       const imageY = clamp(Math.round(v * (layer.img.height - 1)), 0, layer.img.height - 1);
       if (layer.img.data[(imageY * layer.img.width + imageX) * 4 + 3]! >= 24) return true;
@@ -1484,6 +1491,7 @@ function createRenderer(
     if (params.weightShift) applyWeightShift(mountPoint, weightSupport, params.weightShift);
   }
 
+  let regionPhysics = 0;
   function advancePose(now: number, dt: number, profile: PsdMotionProfile, base: PsdMotionParameters) {
     const time = now / 1000;
     Object.assign(target, base, { breath: 0, breathHead: 0 });
@@ -1636,6 +1644,7 @@ function createRenderer(
       0.72,
     );
     const effectivePhysics = Math.max(physicsIntensity, dragPhysics);
+    regionPhysics = params.detailMotion * effectivePhysics;
     params.physAmp *= effectivePhysics;
     params.soft *= effectivePhysics * motionTuning.hairSoftnessScale;
     params.fhAmp *= effectivePhysics;
@@ -1817,6 +1826,12 @@ function createRenderer(
       deform(layer, params);
       if (weightSupport?.stance) groundStandingLegs(layer.cur, layer.base, weightSupport, layer);
       if (weightSupport && params.weightShift) applyWeightShift(layer.cur, weightSupport, params.weightShift);
+      const mesh = layer.surface ?? layer;
+      if (layer.surface) {
+        projectRegionSurface(layer.surface, layer.cur);
+        moveRegions(layer.surface.regions, mesh.cur, elapsed, regionPhysics, params.detailAccessory,
+          params.detailSkirt, params.detailClothLag, 2 ** ((params.secondarySettling - .5) * 1.7), params.detailOrnamentRoot);
+      }
       const sampledMouth=Boolean(mouthFramebuffer&&layer.bn.startsWith('mouth_'));
       if(sampledMouth) {
         gl.bindFramebuffer(gl.FRAMEBUFFER,mouthFramebuffer);
@@ -1834,15 +1849,15 @@ function createRenderer(
           ((lashEye.x0+lashEye.x1)/2-layer.x)/layer.w,(lashEye.x1-lashEye.x0)/2/layer.w,layer.side==='L'?-1:1);
       } else gl.uniform4f(locLashTrim,0,0,1,1);
       gl.bindBuffer(gl.ARRAY_BUFFER, layer.vboPos);
-      gl.bufferData(gl.ARRAY_BUFFER, layer.cur, gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, mesh.cur, gl.DYNAMIC_DRAW);
       gl.vertexAttribPointer(locPos, 2, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, layer.vboUV);
       gl.vertexAttribPointer(locUV, 2, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, layer.vboInk);
-      gl.bufferData(gl.ARRAY_BUFFER, layer.inkVisibility, gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, mesh.inkVisibility, gl.DYNAMIC_DRAW);
       gl.vertexAttribPointer(locInk, 1, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER,layer.vboShade);
-      gl.bufferData(gl.ARRAY_BUFFER,layer.lidShade,gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER,mesh.lidShade,gl.DYNAMIC_DRAW);
       gl.vertexAttribPointer(locShade,1,gl.FLOAT,false,0,0);
       gl.bindTexture(gl.TEXTURE_2D, layer.tex);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, layer.ibo);
@@ -1902,7 +1917,8 @@ function createRenderer(
   return {
     runtimeKind: motion ? 'extended' : 'original',
     hasWeightShift: () => weightSupport !== null,
-    hasHangingHeadwear: () => headwearMeshes.length > 0,
+    hasAuthoredHem: () => layers.some(layer => layer.surface?.regions.some(binding => binding.region.material === 'hem')),
+    hasHangingHeadwear: () => headwearMeshes.length > 0 || layers.some(layer => layer.bn === 'headwear' && layer.surface),
     setFaceInspectionCapture(enabled) {
       if (enabled && !faceInspection) {
         const texture = gl.createTexture(), framebuffer = gl.createFramebuffer();
@@ -2067,7 +2083,8 @@ function createRenderer(
       return matches;
     },
     getAnimationState() {
-      return { ...motion?.snapshot(), shoulderState: { ...shoulderState }, mountStates: mounts.map(mount => structuredClone(mount.state)), speechWidth, current: { ...current }, breezePhase, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
+      const regionStates = new Map(layers.filter(l => l.surface).map(l => [l.name, l.surface!.regions.map(b => structuredClone(b.state))]));
+      return { ...motion?.snapshot(), regionStates, shoulderState: { ...shoulderState }, mountStates: mounts.map(mount => structuredClone(mount.state)), speechWidth, current: { ...current }, breezePhase, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
         eyeSlots:{L:eyeSlots.L.getSnapshot(),R:eyeSlots.R.getSnapshot()},
         randomTarget: { ...randomTarget }, bounce: { ...bounce },
         springs: new Map(layers.map(layer => [layer.name, structuredClone(layer.spr ?? [])])) };
@@ -2076,6 +2093,10 @@ function createRenderer(
       motion?.restore(state);
       Object.assign(shoulderState, state.shoulderState ?? { turn: 0, velocity: 0 });
       mounts.forEach((mount, i) => { mount.state = structuredClone(state.mountStates?.[i] ?? createDetailState()); });
+      for (const layer of layers) {
+        const saved = state.regionStates?.get(layer.name);
+        layer.surface?.regions.forEach((b, i) => { if (saved?.[i]) b.state = structuredClone(saved[i]); });
+      }
       breezePhase = state.breezePhase ?? breezePhase;
       if(state.mouthSelection)mouthController.setState(state.mouthSelection);
       speechWidth = motion ? state.speechWidth ?? 0 : 0;

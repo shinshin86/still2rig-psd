@@ -2,10 +2,12 @@
  * Based on Anime2.5DRig (https://github.com/852wa/Anime2.5DRig)
  * by 852wa (hakoniwa), MIT License.
  */
+import { readMotionRegions, type MotionRegion } from '../../../src/motionRegions.mjs';
 import { readPsd } from 'ag-psd';
 import { applyPsdLayerOrder } from '../psdLayerEditor';
 
 export interface Anime25RigLayer {
+  motionRegions?: MotionRegion[];
   name: string;
   x?: number;
   y?: number;
@@ -146,6 +148,11 @@ export async function detectAnime25RigFromBuffer(
     if (layerOrder) applyPsdLayerOrder(psd, layerOrder);
     const preprocessed = rigger.cleanPsdLayers(psd);
     const rig = rigger.buildRig(psd);
+    const regions = readMotionRegions(psd.imageResources?.xmpMetadata, psd.width, psd.height, rig.layers.map(layer => layer.name));
+    for (const layer of rig.layers) {
+      const authored = regions.filter(region => region.layer === layer.name);
+      if (authored.length) layer.motionRegions = authored;
+    }
     const summary = summarizeAnime25Rig(rig, rigger, preprocessed);
     const blockingReasons = [
       ...summary.missingRequiredParts.map((part) => `missing part: ${part}`),

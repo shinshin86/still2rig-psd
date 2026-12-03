@@ -248,7 +248,15 @@ function inspectArtifacts({ root, options, layerDir, reportsRoot }) {
     const conserved = manifest.split?.['split-rig-layers'];
     if (conserved && path.resolve(PROJECT_ROOT,conserved.layers) === directory) {
       const report = readJson(path.resolve(PROJECT_ROOT,conserved.report));
-      if (!report.staticConservation?.pass || report.sourceSha256 !== manifest.input.sha256 ||
+      const sourceMasks = {
+        'headwear-mask.png': report.headwearMaskSha256,
+        'exterior-rgba.png': report.staticConservation?.exposedEdges?.sourceSha256,
+      };
+      const changedInput = Object.entries(sourceMasks).some(([file, hash]) => {
+        const input = path.join(root, 'input', file);
+        return (fs.existsSync(input) ? sha256File(input) : undefined) !== hash;
+      });
+      if (changedInput || !report.staticConservation?.pass || report.sourceSha256 !== manifest.input.sha256 ||
           Object.entries(report.outputLayers || {}).some(([name,hash]) =>
             !fs.existsSync(path.join(directory,`${name}.png`)) || sha256File(path.join(directory,`${name}.png`)) !== hash) ||
           !Object.keys(report.outputLayers || {}).length) {
@@ -283,7 +291,9 @@ function inspectArtifacts({ root, options, layerDir, reportsRoot }) {
 function assembleArtifacts({ jobId, root, options, outputPsd, layerDir, reportsRoot }) {
   const { inspectionReport, contactSheet } = inspectArtifacts({ root, options, layerDir, reportsRoot });
   const buildReportFile = path.join(reportsRoot, 'psd-build.json');
+  const regionFile = path.join(root, 'input', 'motion-regions.json');
   const build = buildPsd({
+    motionRegions: fs.existsSync(regionFile) ? readJson(regionFile) : undefined,
     layerDir,
     output: outputPsd,
     reportFile: buildReportFile,
