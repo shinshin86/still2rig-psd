@@ -17,11 +17,17 @@ export interface GarmentBow {
   radius: number;
   pieces: BowPiece[];
 }
+export interface Ruffle {
+  /** Left-to-right triples of canvas x, sewn-edge y and loose-edge y. */
+  sections: [number, number, number][];
+  feather: number;
+}
 export interface MotionRegion extends RegionGeometry {
   layer: string;
   material: 'chain' | 'ribbon' | 'hem';
   parent?: number;
   folds?: ClothFold[];
   bows?: GarmentBow[];
+  ruffles?: Ruffle[];
 }
 export function readMotionRegions(xmp: string | undefined, width: number, height: number, names: string[]): MotionRegion[];

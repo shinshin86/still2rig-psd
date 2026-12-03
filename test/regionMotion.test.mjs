@@ -163,3 +163,38 @@ test('a waist bow keeps its knot on the garment while its loops and tail respond
   moveRegions(mesh, 1/60, 1, 0, 1, .6, 1, 0, -1);
   assert.deepEqual(mesh.cur, mesh.reference);
 });
+
+test('a continuous ruffle moves between sections, pins its seam and settles at either frame rate', () => {
+  const sections = [[8, 40, 56], [30, 40, 64], [50, 40, 76], [70, 40, 68], [92, 40, 56]];
+  const panel = { layer: 'skirt', material: 'hem', pivot: [50, 12], tip: [50, 80],
+    outline: [[0, 0], [100, 0], [100, 100], [0, 100]], feather: 4, ruffles: [{ sections, feather: 6 }] };
+  function trace(fps) {
+    const mesh = createRegionSurface([panel], base, 1, 1);
+    const rest = mesh.cur.slice();
+    const index = (x, y) => {
+      const i = rest.findIndex((v, n) => !(n % 2) && Math.abs(v - x) < .001 && Math.abs(rest[n + 1] - y) < .001);
+      assert.ok(i >= 0);
+      return i;
+    };
+    const edge = [[20, 60], [30, 64], [40, 70], [50, 76], [60, 72], [70, 68], [80, 62]].map(([x, y]) => index(x, y));
+    const pinned = [index(8, 56), index(20, 40), index(50, 40), index(70, 40), index(80, 82)];
+    const result = [];
+    for (let frame = 0; frame <= fps * 4; frame++) {
+      const time = frame / fps;
+      projectRegionSurface(mesh, base);
+      moveRegions(mesh, 1/fps, 1, 1, 1, .5, 1, 0, Math.min(1, time * 3));
+      for (const i of pinned) assert.deepEqual(mesh.cur.subarray(i, i + 2), mesh.reference.subarray(i, i + 2));
+      if (frame % (fps / 30) === 0) result.push(edge.map(i => mesh.cur[i] - mesh.reference[i]));
+    }
+    const last = result.at(-1);
+    assert.ok(last.every(dx => Math.abs(dx) < .05));
+    projectRegionSurface(mesh, base);
+    moveRegions(mesh, 1/fps, 1, 1, 0, .5, 1, 0, -1);
+    assert.deepEqual(mesh.cur, mesh.reference);
+    return result;
+  }
+  const high = trace(60), low = trace(30);
+  assert.ok(high.some(row => row.every(dx => Math.abs(dx) > .6)));
+  assert.ok(high.some(row => Math.abs(row[3] - row[0]) > 1));
+  assert.ok(low.every((row, t) => row.every((v, i) => Math.abs(v - high[t][i]) < .7)));
+});

@@ -221,7 +221,8 @@ test('carries authored motion regions inside the PSD and rejects a different can
   const fold = { pivot: [30, 70], tip: [30, 84], lip: [37, 84], outline: region.outline, feather: 3, stiffness: .8 };
   const tail = { kind: 'tail', tip: [32, 85], outline: region.outline, feather: 3 };
   const bow = { knot: [30, 65], radius: 3, pieces: [tail] };
-  const attached = { ...region, pivot: [32, 82], tip: [32, 93], parent: 0, folds: [fold], bows: [bow] };
+  const ruffle = { sections: [[20, 72, 80], [31, 70, 85], [42, 74, 84]], feather: 3 };
+  const attached = { ...region, pivot: [32, 82], tip: [32, 93], parent: 0, folds: [fold], bows: [bow], ruffles: [ruffle] };
   const options = { layerDir, output, reportFile: path.join(root, 'build.json'),
     motionRegions: { version: 1, canvas: [96, 96], regions: [region, attached] } };
   buildPsd(options);
@@ -231,6 +232,13 @@ test('carries authored motion regions inside the PSD and rejects a different can
   assert.deepEqual(readMotionRegions(xmp, 48, 48, ['topwear']), []);
   assert.deepEqual(readMotionRegions(xmp, 96, 96, []), []);
   assert.deepEqual(readMotionRegions(undefined, 96, 96, ['topwear']), []);
+  for (const invalid of [[[31, 70, 85], [20, 72, 80], [42, 74, 84]],
+    [[20, 72, 72], [31, 70, 85], [42, 74, 84]], [[20, 72, 80], [31, 70, 85], [97, 74, 84]]]) {
+    options.motionRegions.regions = [{ ...region, ruffles: [{ ...ruffle, sections: invalid }] }];
+    assert.throws(() => buildPsd(options), /Ruffle sections/);
+  }
+  options.motionRegions.regions = [{ ...region, ruffles: Array(43).fill(ruffle) }];
+  assert.throws(() => buildPsd(options), /ruffle size/);
   options.motionRegions.regions = [{ ...region, bows: [{ ...bow, pieces: [{ ...tail, tip: [32, 65] }] }] }];
   assert.throws(() => buildPsd(options), /beyond its knot/);
   options.motionRegions.regions = [{ ...region, bows: [{ ...bow, pieces: Array(33).fill(tail) }] }];
