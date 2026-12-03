@@ -1157,24 +1157,41 @@ async function checkPreview() {
   const trackingZeroDifference = await compareTrackingPixels();
   const cameraSensitivity = await cameraPage.locator('#camera-sensitivity').evaluate(input => ({ value: Number(input.value), max: Number(input.max) }));
   const faceInput = (pitch, shapes = {}) => mapFace({ yaw: 0, pitch, roll: 0, shapes }, null, { mirror: true, sensitivity: 1.5, smoothing: 0 });
-  const measureIris = () => cameraPage.evaluate(() => {
+  const measureIris = (faceOnly = false) => cameraPage.evaluate(faceOnly => {
     const canvas = document.querySelector('#rig-canvas');
-    const gl = canvas.getContext('webgl');
-    const pixels = new Uint8Array(canvas.width * canvas.height * 4);
-    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    const { width, height } = canvas;
+    const face = faceOnly ? window.rigQa.getFaceInspectionFrame() : null;
+    if (faceOnly && !face) throw new Error('Face inspection frame unavailable');
+    const pixels = face?.data ?? new Uint8Array(width * height * 4);
+    if (!face) {
+      const gl = canvas.getContext('webgl');
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    }
+    const areas = [0, 0];
     let count = 0, sumY = 0;
-    for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) {
-      const i = (y * canvas.width + x) * 4;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
       if (pixels[i+1] > pixels[i] + 20 && pixels[i+2] > pixels[i] + 20 && pixels[i+1] > 80 && pixels[i] < 130) {
-        count++; sumY += canvas.height - 1 - y;
+        areas[x < width / 2 ? 0 : 1]++;
+        count++; sumY += face ? y : height - 1 - y;
       }
     }
-    return { count, y: count ? sumY / count : null };
-  });
+    return { count, y: count ? sumY / count : null, areas };
+  }, faceOnly);
   await cameraPage.evaluate(input => window.rigQa.setTrackingInput(input, 1), trackingNeutral);
   await cameraPage.waitForTimeout(400);
   const directionNeutral = await measureIris();
   await cameraPage.locator('#rig-canvas').screenshot({ path: path.join(qaRoot, 'camera-direction-neutral.png') });
+  // The fixture has two matching irises. Read the face pass so hair crossing
+  // an eye cannot be mistaken for a change in the shape of the drawing.
+  await cameraPage.evaluate(() => window.rigQa.setFaceInspectionCapture(true));
+  const turnIrisAreas = [];
+  for (const yaw of [0, -1, 1]) {
+    await cameraPage.evaluate(input => window.rigQa.setTrackingInput(input, 1), { ...trackingNeutral, angleX: yaw });
+    await cameraPage.waitForTimeout(400);
+    turnIrisAreas.push((await measureIris(true)).areas);
+  }
+  await cameraPage.evaluate(() => window.rigQa.setFaceInspectionCapture(false));
   const trackingDirections = {};
   for (const [name, input] of Object.entries({
     'head-up': faceInput(-18), 'head-down': faceInput(18),
@@ -1371,6 +1388,8 @@ async function checkPreview() {
     ...voice.checks,
     cameraDeviceSharesSelectStyle: cameraDeviceStyle.matches && cameraDeviceStyle.height >= 44,
     cameraSensitivityStartsStronger: cameraSensitivity.value === 1.5 && cameraSensitivity.max === 3,
+    horizontalTurnsPreserveIrisProportions: turnIrisAreas.every(([left, right]) => left > 0 && right > 0 &&
+      Math.abs((left / right) / (turnIrisAreas[0][0] / turnIrisAreas[0][1]) - 1) < .10),
     trackingVerticalDirectionsMatchCanvas: directionNeutral.count > 0 &&
       Object.values(trackingDirections).every(value => value.count > 0) &&
       trackingDirections['head-up'].y < directionNeutral.y && trackingDirections['head-down'].y > directionNeutral.y &&
@@ -1732,7 +1751,7 @@ async function checkPreview() {
   const report = {
     live,
     voice,
-    camera: { cameraDeviceStyle, cameraSensitivity, directionNeutral, trackingDirections, cameraInitiallyLoadedMessage, cameraLoadedMessage, cameraTabsLayout, cameraTabBeforeLoad, wrongModelAction, wrongFolderAction, prepareAction, preparedModelStatus, fakeCamera, cameraFailureStates, cancelledStart, trackingDifferences, trackingZeroDifference, trackingStoppedDifference, cameraMobile, cameraErrors, cameraDiagnostics, externalRequests },
+    camera: { cameraDeviceStyle, cameraSensitivity, directionNeutral, trackingDirections, turnIrisAreas, cameraInitiallyLoadedMessage, cameraLoadedMessage, cameraTabsLayout, cameraTabBeforeLoad, wrongModelAction, wrongFolderAction, prepareAction, preparedModelStatus, fakeCamera, cameraFailureStates, cancelledStart, trackingDifferences, trackingZeroDifference, trackingStoppedDifference, cameraMobile, cameraErrors, cameraDiagnostics, externalRequests },
     pass: Object.values(checks).every(Boolean),
     checks,
     waitingState,
