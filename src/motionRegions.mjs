@@ -8,6 +8,7 @@ export function validateMotionRegions(value, width, height, layerNames) {
       !Array.isArray(value.regions) || value.regions.length > 24) throw Error('Invalid motion region canvas or version.');
   const point = p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite) &&
     p[0] >= 0 && p[0] <= width && p[1] >= 0 && p[1] <= height;
+  const layerCounts = new Map();
   return value.regions.map(region => {
     const { layer, material, pivot, tip, outline, feather } = region;
     if (!Object.hasOwn(materials, layer) || !materials[layer].includes(material) || !layerNames.includes(layer) ||
@@ -16,7 +17,13 @@ export function validateMotionRegions(value, width, height, layerNames) {
         !Number.isFinite(feather) || feather < 1 || feather > Math.max(width, height)) {
       throw Error('Invalid layer, material or geometry in motion regions.');
     }
-    return { layer, material, pivot, tip, outline, feather };
+    const index = layerCounts.get(layer) ?? 0;
+    const { parent } = region;
+    if (parent !== undefined && (!Number.isInteger(parent) || parent < 0 || parent >= index)) {
+      throw Error('A motion region parent must precede its child on the same layer.');
+    }
+    layerCounts.set(layer, index + 1);
+    return { layer, material, pivot, tip, outline, feather, ...(parent === undefined ? {} : { parent }) };
   });
 }
 

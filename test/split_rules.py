@@ -143,6 +143,22 @@ class Rules(unittest.TestCase):
         self.assertEqual(layers['eyewear'].getpixel((7,10)),source.getpixel((7,10)))
         self.assertEqual(layers['eyewear'].getpixel((8,10))[3],0)
 
+    def test_headwear_transfer_keeps_paint_hidden_by_the_moved_artwork(self):
+        size=(3,1)
+        empty=Image.new('RGBA',size)
+        backing=Image.new('RGBA',size,(40,30,25,255))
+        ribbon=Image.new('RGBA',size,(128,40,50,255))
+        ribbon.putpixel((1,0),(128,40,50,128))
+        candidate={'base':backing,'front hair':ribbon,'back hair':empty,'headwear':empty}
+        reference={name:empty for name in BODY+FEATURES}
+        mask=Image.new('L',size);mask.putdata([255,255,0])
+        layers,_,_,check=expand_layers(candidate,Image.new('L',size,3),reference,headwear_mask=mask)
+        self.assertTrue(check['pass'])
+        self.assertEqual(layers['face'].getpixel((0,0)),backing.getpixel((0,0)))
+        self.assertEqual(layers['front hair'].getpixel((0,0))[3],0)
+        self.assertEqual(layers['headwear'].getpixel((0,0)),ribbon.getpixel((0,0)))
+        self.assertEqual(layers['front hair'].getpixel((2,0)),ribbon.getpixel((2,0)))
+
     def test_white_headwear_interior_is_not_background(self):
         source=Image.new('RGB',(100,120),'white');ImageDraw.Draw(source).rectangle((30,10,70,25),outline='black',width=2)
         lm=landmarks();lm['accessories']=[{'layer':'headwear','box':{'center':[50,18],'width':44,'height':20}}]

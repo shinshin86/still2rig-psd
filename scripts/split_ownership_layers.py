@@ -79,16 +79,22 @@ def expand_layers(candidate,labels,reference,generated_face=None,generated_ears=
             raise ValueError('Headwear ownership requires a binary grayscale mask matching the canvas.')
         if 'headwear' not in layers or list(layers).index('headwear') < list(layers).index('front hair'):
             raise ValueError('Headwear ownership requires a headwear layer above the hair.')
-        # The mask selects exposed artwork. Preserve existing backing wherever
-        # the accessory is already opaque, and keep any higher eyewear intact.
+        # Reassign visible paint, retaining underpainting wherever an opaque
+        # drawing above it already hid it. Keep higher eyewear untouched.
         target = layers['headwear']
-        take = ImageChops.subtract(headwear_mask, target.getchannel('A').point(lambda a: 255 if a == 255 else 0))
         visible = Image.new('RGBA', size)
+        below = []
         for name, image in layers.items():
             visible.alpha_composite(image)
             if name == 'headwear':
                 break
-            image.paste((0, 0, 0, 0), (0, 0, *size), take)
+            below.append(image)
+        covered = target.getchannel('A').point(lambda a: 255 if a == 255 else 0)
+        take = ImageChops.subtract(headwear_mask, covered)
+        for image in reversed(below):
+            hidden = image.getchannel('A').point(lambda a: 255 if a == 255 else 0)
+            image.paste((0, 0, 0, 0), (0, 0, *size), ImageChops.subtract(take, covered))
+            covered = ImageChops.lighter(covered, hidden)
         target.paste(visible, (0, 0), take)
     composite=Image.new('RGBA',size)
     for im in layers.values():composite.alpha_composite(im)

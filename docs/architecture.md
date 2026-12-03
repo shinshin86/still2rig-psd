@@ -69,15 +69,24 @@ Use canvas pixels measured from the top left. The pivot is the fixed attachment
 and the tip is a point on the neutral drawing. Outline the movable paint and
 leave room beyond an exposed edge. The effect fades to zero inside the polygon
 boundary over `feather` pixels. Painted joints, hands and legs should lie
-outside the region. For overlapping regions the stronger weight owns the vertex.
+outside the region. Adjacent panels blend across their shared fold. Leave
+transparent space around a free end so the painted edge can travel with it.
 Supported combinations are `chain` or `ribbon` on `headwear`, and `hem` on
 `topwear`, `bottomwear` or `skirt`. Headwear annotations replace automatic
 pendant detection on that layer.
 
+A skirt can use one region across the front and separate regions for its
+longer side panels. Turning the torso drives the fabric even if the waist
+barely moves sideways. On headwear, a charm attached to a moving ribbon can
+set `parent` to the ribbon's zero-based region index on the same layer. List
+the ribbon first. The charm swings from the displaced attachment. Each pass
+limits local stretching and compression where the mesh carries visible paint.
+
 When the ownership split puts an exposed accessory across multiple layers,
 `split-rig-layers` accepts a canvas-sized binary grayscale
 `input/headwear-mask.png`. White transfers the visible drawing into headwear.
-Use this only for exposed artwork with no required backing at the cut.
+Previously hidden paint behind opaque artwork remains available when the
+accessory moves. Check the exposed area where the source has no backing.
 If the registered input was made by compositing a transparent original on white,
 `input/exterior-rgba.png` can supply original edge coverage. It must reproduce
 the registered white image exactly. These two optional inputs are recorded by

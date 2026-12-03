@@ -34,41 +34,53 @@ function sample(points: Float32Array, t: number[], axis: number) {
 }
 
 function bindRegions(regions: MotionRegion[], base: Float32Array, nx: number, ny: number) {
+  const depths: number[] = [];
   const bindings = regions.map(region => {
+    const depth = region.parent === undefined ? 0 : depths[region.parent] + 1;
+    depths.push(depth);
     const [x, y] = region.pivot;
     const dx = region.tip[0] - x, dy = region.tip[1] - y;
     const length = Math.hypot(dx, dy);
     const xs = region.outline.map(p => p[0]), ys = region.outline.map(p => p[1]);
     const bounds = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
-    return { region, length, dx, dy, bounds, pivot: triangle(base, nx, ny, x, y), tip: triangle(base, nx, ny, ...region.tip),
+    return { region, depth, length, dx, dy, bounds, pivot: triangle(base, nx, ny, x, y), tip: triangle(base, nx, ny, ...region.tip),
       vertices: [] as { index: number; weight: number; along: number }[],
-      state: { spring: createDetailState(), lastDrive: 0 }, rootX: x, rootY: y, axisX: dx, axisY: dy, tilt: 0 };
+      state: { spring: createDetailState(), lastDrive: 0 } };
   });
-  for (let i = 0; i < base.length; i += 2) {
-    let chosen;
-    let best = 0, along = 0;
-    const x = base[i], y = base[i + 1];
-    for (const b of bindings) {
-      const { left, right, top, bottom } = b.bounds;
-      if (x < left || x > right || y < top || y > bottom) continue;
-      const u = ((x - b.region.pivot[0]) * b.dx + (y - b.region.pivot[1]) * b.dy) / (b.length * b.length);
-      if (u <= 0) continue;
-      const weight = edgeWeight([x, y], b.region) * smooth(u * 7);
-      if (weight > best) {
-        chosen = b;
-        best = weight;
-        along = Math.min(1, u);
+  // Blend adjacent panels at a shared fold. A child receives its own pass
+  // after the supporting ribbon has moved its attachment.
+  const levels = Array.from({ length: Math.max(...depths) + 1 }, (_, depth) =>
+    bindings.filter(binding => binding.depth === depth));
+  for (const level of levels) {
+    for (let i = 0; i < base.length; i += 2) {
+      const x = base[i], y = base[i + 1];
+      let total = 0;
+      for (const b of level) {
+        const { left, right, top, bottom } = b.bounds;
+        if (x < left || x > right || y < top || y > bottom) continue;
+        const along = ((x - b.region.pivot[0]) * b.dx + (y - b.region.pivot[1]) * b.dy) / (b.length * b.length);
+        if (along <= 0) continue;
+        const weight = edgeWeight([x, y], b.region) * smooth(along * 7);
+        if (weight <= 0) continue;
+        b.vertices.push({ index: i, weight, along: Math.min(1, along) });
+        total += weight;
+      }
+      if (total > 1) {
+        for (const b of level) {
+          const last = b.vertices.at(-1);
+          if (last?.index === i) last.weight /= total;
+        }
       }
     }
-    chosen?.vertices.push({ index: i, weight: best, along });
   }
-  return bindings;
+  return { bindings, levels };
 }
-export type RegionBindings = ReturnType<typeof bindRegions>;
+export type RegionBindings = ReturnType<typeof bindRegions>['bindings'];
 
 // Subdivide each existing triangle along its own edges. The painted surface
 // outside the outlined regions then follows exactly the original coarse mesh.
-export function createRegionSurface(regions: MotionRegion[], coarse: Float32Array, nx: number, ny: number) {
+export function createRegionSurface(regions: MotionRegion[], coarse: Float32Array, nx: number, ny: number,
+  image?: { width: number; height: number; data: Uint8ClampedArray }) {
   const width = coarse[coarse.length - 2] - coarse[0];
   const height = coarse[coarse.length - 1] - coarse[1];
   const spacing = Math.min(...regions.map(region => region.feather / 2));
@@ -96,7 +108,29 @@ export function createRegionSurface(regions: MotionRegion[], coarse: Float32Arra
       }
     }
   }
-  return { regions: bindRegions(regions, base, cols, rows), parent, weight, uv, indices, cur: base.slice(),
+  const { bindings, levels } = bindRegions(regions, base, cols, rows);
+  const painted = new Uint8Array(rows * cols).fill(image ? 0 : 1);
+  if (image) {
+    for (let y = 0; y < image.height; y++) {
+      const row = Math.floor(y * rows / image.height);
+      for (let x = 0; x < image.width; x++) {
+        if (image.data[(y * image.width + x) * 4 + 3] >= 16) {
+          painted[row * cols + Math.floor(x * cols / image.width)] = 1;
+        }
+      }
+    }
+  }
+  const stages = levels.map(panels => {
+    const moving = new Uint8Array(count);
+    for (const panel of panels) for (const vertex of panel.vertices) moving[vertex.index / 2] = 1;
+    const triangles: number[] = [];
+    for (let n = 0; n < indices.length; n += 3) {
+      const a = indices[n], b = indices[n + 1], c = indices[n + 2];
+      if (painted[Math.floor(n / 6)] && (moving[a] || moving[b] || moving[c])) triangles.push(2 * a, 2 * b, 2 * c);
+    }
+    return { panels, triangles: new Uint32Array(triangles) };
+  });
+  return { regions: bindings, stages, reference: new Float32Array(base.length), parent, weight, uv, indices, cur: base.slice(),
     inkVisibility: new Float32Array(count).fill(1), lidShade: new Float32Array(count) };
 }
 
@@ -110,48 +144,83 @@ export function projectRegionSurface(surface: ReturnType<typeof createRegionSurf
   }
 }
 
-export function moveRegions(bindings: RegionBindings, points: Float32Array, elapsed: number,
-  physics: number, accessory: number, skirt: number, lag: number, settling: number, ornamentRoot: number) {
-  // Measure every parent before any region deforms its neighbours.
-  for (const b of bindings) {
-    b.rootX = sample(points, b.pivot, 0);
-    b.rootY = sample(points, b.pivot, 1);
-    const dx = sample(points, b.tip, 0) - b.rootX, dy = sample(points, b.tip, 1) - b.rootY;
-    b.axisX = dx;
-    b.axisY = dy;
-    b.tilt = Math.atan2(b.dx * dy - b.dy * dx, b.dx * dx + b.dy * dy);
+// Bound local strain on painted triangles. The symmetric part of the displacement
+// gradient bounds compression in every direction. Uniformly scaling a stage's
+// displacement keeps shared edges closed and lets rigid translation pass through.
+function limitStrain(triangles: Uint32Array, rest: Float32Array, moved: Float32Array) {
+  let gain = 1;
+  for (let i = 0; i < triangles.length; i += 3) {
+    const a = triangles[i], b = triangles[i + 1], c = triangles[i + 2];
+    const bx = rest[b] - rest[a], by = rest[b + 1] - rest[a + 1];
+    const cx = rest[c] - rest[a], cy = rest[c + 1] - rest[a + 1];
+    const det = bx * cy - by * cx;
+    if (Math.abs(det) < .00001) continue;
+    const ux = moved[b] - moved[a] - bx, uy = moved[b + 1] - moved[a + 1] - by;
+    const vx = moved[c] - moved[a] - cx, vy = moved[c + 1] - moved[a + 1] - cy;
+    if (ux === 0 && uy === 0 && vx === 0 && vy === 0) continue;
+    const xx = (ux * cy - vx * by) / det, xy = (vx * bx - ux * cx) / det;
+    const yx = (uy * cy - vy * by) / det, yy = (vy * bx - uy * cx) / det;
+    const compression = (Math.sqrt((xx - yy) ** 2 + (xy + yx) ** 2) - xx - yy) / 2;
+    if (compression * gain > .56) gain = .56 / compression;
+    // Also bound shear at a painted seam stretched sideways.
+    const normSquared = xx * xx + xy * xy + yx * yx + yy * yy;
+    if (normSquared * gain * gain > 1.1 ** 2) gain = 1.1 / Math.sqrt(normSquared);
   }
-  for (const b of bindings) {
-    const { region, state, rootX, rootY, tilt } = b;
-    const chain = region.material === 'chain', hem = region.material === 'hem';
-    const strength = physics * (hem ? skirt : accessory);
-    const drive = (rootX - region.pivot[0]) / b.length - tilt;
-    const from = state.spring.ready ? state.lastDrive : drive;
-    const steps = Math.max(1, Math.ceil(elapsed * 120 - 1e-7));
-    let response = { ornament: 0, hem: 0, cloth: 0 };
-    for (let step = 1; step <= steps; step++) {
-      const target = from + (drive - from) * step / steps;
-      response = sampleDetailMotion(state.spring, elapsed / steps, target, target, 0, strength > 0 ? 1 : 0, 0, lag, settling);
+  if (gain < 1) {
+    for (let i = 0; i < moved.length; i++) moved[i] = rest[i] + gain * (moved[i] - rest[i]);
+  }
+}
+
+export function moveRegions(surface: ReturnType<typeof createRegionSurface>, elapsed: number,
+  physics: number, accessory: number, skirt: number, lag: number, settling: number, ornamentRoot: number, bodyTurn: number) {
+  const { stages, reference, cur } = surface;
+  for (const { panels, triangles } of stages) {
+    reference.set(cur);
+    for (const b of panels) {
+      movePanel(b, reference, cur, elapsed, physics, accessory, skirt, lag, settling, ornamentRoot, bodyTurn);
     }
-    state.lastDrive = drive;
-    if (!strength) continue;
-    // Counter the parent's roll at rest. A chain rotates around its pin; cloth
-    // carries the bend from its middle towards a later, more mobile free edge.
-    const limit = chain ? .50 : hem ? .16 : .32;
-    const gravity = -tilt * (chain ? 1 : hem ? .25 : .55);
-    const angle = (lagged: number) => limit * Math.tanh((gravity - lagged) / limit) * strength;
-    const middle = angle(chain ? response.ornament : response.cloth);
-    const end = chain ? middle : angle(response.hem);
-    const fixed = hem ? 0 : ornamentRoot;
-    const pivotX = rootX + fixed * b.axisX, pivotY = rootY + fixed * b.axisY;
-    for (const { index, weight, along } of b.vertices) {
-      if (along <= fixed) continue;
-      const freedom = fixed ? weight * smooth((along - fixed) * 7) : weight;
-      const rotation = chain ? middle : (middle + (end - middle) * along) * along;
-      const sin = Math.sin(rotation), cosDelta = Math.cos(rotation) - 1;
-      const x = points[index] - pivotX, y = points[index + 1] - pivotY;
-      points[index] += (cosDelta * x - sin * y) * freedom;
-      points[index + 1] += (sin * x + cosDelta * y) * freedom;
-    }
+    limitStrain(triangles, reference, cur);
+  }
+}
+
+function movePanel(b: RegionBindings[number], reference: Float32Array, points: Float32Array, elapsed: number,
+  physics: number, accessory: number, skirt: number, lag: number, settling: number, ornamentRoot: number, bodyTurn: number) {
+  const { region, state } = b;
+  const rootX = sample(reference, b.pivot, 0), rootY = sample(reference, b.pivot, 1);
+  const axisX = sample(reference, b.tip, 0) - rootX, axisY = sample(reference, b.tip, 1) - rootY;
+  const tilt = Math.atan2(b.dx * axisY - b.dy * axisX, b.dx * axisX + b.dy * axisY);
+  const chain = region.material === 'chain', hem = region.material === 'hem';
+  const strength = physics * (hem ? skirt : accessory);
+  // A skirt turns with the hips even when its central pin barely translates.
+  // Feed that turn to the follower so a held pose can still settle.
+  const drive = (rootX - region.pivot[0]) / b.length - tilt + (hem ? .31 * bodyTurn : 0);
+  const rate = chain ? .81 : hem ? .63 : .72;
+  const from = state.spring.ready ? state.lastDrive : drive;
+  const steps = Math.max(1, Math.ceil(elapsed * 120 - 1e-7));
+  let response = { ornament: 0, hem: 0, cloth: 0 };
+  for (let step = 1; step <= steps; step++) {
+    const target = from + (drive - from) * step / steps;
+    response = sampleDetailMotion(state.spring, rate * elapsed / steps, target, target, 0, strength > 0 ? 1 : 0, 0, lag, settling);
+  }
+  state.lastDrive = drive;
+  if (!strength) return;
+  // Counter the parent's roll at rest. A chain rotates around its pin; cloth
+  // carries the bend from its middle towards a later, more mobile free edge.
+  const limit = chain ? .64 : hem ? .25 : .43;
+  const gravity = -tilt * (chain ? 1 : hem ? .25 : .55);
+  const angle = (lagged: number) => limit * Math.tanh((gravity - lagged) / limit) * strength;
+  const middle = angle(chain ? response.ornament : response.cloth);
+  const end = chain ? middle : angle(response.hem);
+  const fixed = hem ? 0 : ornamentRoot;
+  const pivotX = rootX + fixed * axisX, pivotY = rootY + fixed * axisY;
+  for (const { index, weight, along } of b.vertices) {
+    if (along <= fixed) continue;
+    const freedom = fixed ? weight * smooth((along - fixed) * 7) : weight;
+    const bend = along * (2 - along);
+    const rotation = chain ? middle : (middle + (end - middle) * along) * bend;
+    const sin = Math.sin(rotation), cosDelta = Math.cos(rotation) - 1;
+    const x = reference[index] - pivotX, y = reference[index + 1] - pivotY;
+    points[index] += (cosDelta * x - sin * y) * freedom;
+    points[index + 1] += (sin * x + cosDelta * y) * freedom;
   }
 }

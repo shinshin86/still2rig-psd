@@ -526,7 +526,7 @@ function createRenderLayer(
 
   const typedIndices = new Uint16Array(indices);
   layer.base = base;
-  if (authored?.length) layer.surface = createRegionSurface(authored, base, nx, ny);
+  if (authored?.length) layer.surface = createRegionSurface(authored, base, nx, ny, layer.img);
   const part = layer.detailPart;
   if (motion && (part === 'shirt' || part === 'skirt' || layer.bn === 'sleeve')) {
     const kind = layer.bn === 'sleeve' ? 'sleeve' : part === 'skirt' ? 'skirt' : 'shirt';
@@ -1829,8 +1829,8 @@ function createRenderer(
       const mesh = layer.surface ?? layer;
       if (layer.surface) {
         projectRegionSurface(layer.surface, layer.cur);
-        moveRegions(layer.surface.regions, mesh.cur, elapsed, regionPhysics, params.detailAccessory,
-          params.detailSkirt, params.detailClothLag, 2 ** ((params.secondarySettling - .5) * 1.7), params.detailOrnamentRoot);
+        moveRegions(layer.surface, elapsed, regionPhysics, params.detailAccessory,
+          params.detailSkirt, params.detailClothLag, 2 ** ((params.secondarySettling - .5) * 1.7), params.detailOrnamentRoot, params.body);
       }
       const sampledMouth=Boolean(mouthFramebuffer&&layer.bn.startsWith('mouth_'));
       if(sampledMouth) {

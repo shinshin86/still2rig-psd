@@ -218,15 +218,18 @@ test('carries authored motion regions inside the PSD and rejects a different can
     layer: 'topwear', material: 'hem', pivot: [30, 60], tip: [32, 88], feather: 5,
     outline: [[20, 57], [42, 57], [43, 94], [18, 94]],
   };
+  const attached = { ...region, pivot: [32, 82], tip: [32, 93], parent: 0 };
   const options = { layerDir, output, reportFile: path.join(root, 'build.json'),
-    motionRegions: { version: 1, canvas: [96, 96], regions: [region] } };
+    motionRegions: { version: 1, canvas: [96, 96], regions: [region, attached] } };
   buildPsd(options);
   const psd = readPsd(fs.readFileSync(output), { skipLayerImageData: true, skipCompositeImageData: true });
   const xmp = psd.imageResources.xmpMetadata;
-  assert.deepEqual(readMotionRegions(xmp, 96, 96, ['topwear']), [region]);
+  assert.deepEqual(readMotionRegions(xmp, 96, 96, ['topwear']), [region, attached]);
   assert.deepEqual(readMotionRegions(xmp, 48, 48, ['topwear']), []);
   assert.deepEqual(readMotionRegions(xmp, 96, 96, []), []);
   assert.deepEqual(readMotionRegions(undefined, 96, 96, ['topwear']), []);
+  options.motionRegions.regions = [attached, region];
+  assert.throws(() => buildPsd(options), /parent/);
   options.motionRegions.canvas[0] = 48;
   assert.throws(() => buildPsd(options), /canvas/);
 });
