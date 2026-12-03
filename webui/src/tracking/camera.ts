@@ -73,6 +73,13 @@ export class FaceCamera {
       const worker = new Worker(new URL('./face-worker.js', import.meta.url));
       this.worker = worker;
       let busy = false;
+      let lastOutput = performance.now();
+      const publishPose = (now: number) => {
+        const value = this.pose.sample(now, Math.min(0.1, (now - lastOutput) / 1000), this.options);
+        lastOutput = now;
+        this.onInput(value.input, value.weight);
+        this.status(value.visible ? 'tracking' : 'missing');
+      };
       await new Promise<void>((resolve, reject) => {
         const timeout = window.setTimeout(() => reject(new Error('Face reader timed out.')), 30000);
         const finish = (error?: Error) => {
@@ -91,6 +98,7 @@ export class FaceCamera {
             const now = performance.now();
             this.results.push(now);
             this.pose.update(readFace(data.matrix, data.categories), data.timestamp);
+            publishPose(now);
           }
           if (data.type === 'consumed') { busy = false; this.frameInWorker = false; }
           if (data.type === 'error') {
@@ -101,13 +109,14 @@ export class FaceCamera {
         worker.postMessage({ type: 'init' });
       });
       if (generation !== this.generation) return;
-      let lastSent = -Infinity;
-      let lastTime = performance.now();
-      const started = lastTime;
+      const started = performance.now();
+      lastOutput = started;
       let lastVideoTime = -1;
       const send = (frame: VideoFrame | ImageBitmap, now: number) => {
-        if (generation !== this.generation || busy || now - lastSent < 33) { frame.close(); return; }
-        lastSent = now; busy = true;
+        // The track already limits the frame rate. Valid consecutive frames
+        // may arrive less than 33 ms apart when delivery timing fluctuates.
+        if (generation !== this.generation || busy) { frame.close(); return; }
+        busy = true;
         try {
           worker.postMessage({ type: 'frame', frame, timestamp: now }, [frame]);
           this.frameInWorker = true;
@@ -136,7 +145,7 @@ export class FaceCamera {
       clock.onmessage = () => {
         if (generation !== this.generation) return;
         const now = performance.now();
-        if (!this.reader && !busy && this.video.readyState >= 2 && this.video.currentTime !== lastVideoTime && now - lastSent >= 33) {
+        if (!this.reader && !busy && this.video.readyState >= 2 && this.video.currentTime !== lastVideoTime) {
           busy = true; lastVideoTime = this.video.currentTime;
           void createImageBitmap(this.video).then(bitmap => {
             if (generation !== this.generation) { bitmap.close(); return; }
@@ -145,10 +154,8 @@ export class FaceCamera {
             if (generation === this.generation) { this.stop(); this.status('camera-error'); }
           });
         }
-        const value = this.pose.sample(now, Math.min(0.1, (now - lastTime) / 1000), this.options);
-        lastTime = now;
-        this.onInput(value.input, value.weight);
-        this.status(value.visible ? 'tracking' : 'missing');
+        // Continue the existing release and recovery when observations go quiet.
+        if (now - lastOutput >= 33) publishPose(now);
         this.results = this.results.filter(time => now - time <= 2000);
         this.onSlow(document.hidden && now - started > 2000 && this.results.length < 30);
       };

@@ -1247,6 +1247,30 @@ async function checkPreview() {
     await cameraPage.waitForFunction(() => window.__cancelledCameraStream?.getTracks().every(track => track.readyState === 'ended'));
     cancelledStart = await cameraPage.evaluate(() => window.rigQa.getCameraState());
     await cameraPage.evaluate(() => { navigator.mediaDevices.getUserMedia = window.__originalGetUserMedia; });
+    // Observe the first inference result through the preview's input boundary.
+    // A pose left waiting for the next clock tick misses this delivery.
+    await cameraPage.evaluate(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (...args) {
+        if (args[0]?.type === 'frame') {
+          Worker.prototype.postMessage = post;
+          const handle = this.onmessage;
+          this.onmessage = function (event) {
+            if (event.data.type !== 'result') return handle.call(this, event);
+            this.onmessage = handle;
+            const publish = window.rigQa.setTrackingInput;
+            window.__cameraResultDelivered = false;
+            window.rigQa.setTrackingInput = (input, weight) => {
+              window.__cameraResultDelivered = true;
+              publish(input, weight);
+            };
+            try { handle.call(this, event); }
+            finally { window.rigQa.setTrackingInput = publish; }
+          };
+        }
+        return post.apply(this, args);
+      };
+    });
     await cameraPage.click('#camera-start');
     await cameraPage.waitForFunction(() => ['missing', 'tracking', 'model-error', 'camera-error', 'denied', 'unavailable'].includes(window.rigQa.getCameraState().state), null, { timeout: 45000 });
     const running = await cameraPage.evaluate(() => ({
@@ -1284,6 +1308,7 @@ async function checkPreview() {
       await cameraPage.locator(`#parameter-${name}-number`).press('Tab');
     }
     running.adjustedParameters = await cameraPage.evaluate(() => window.rigQa.getProfileParameters());
+    running.resultDelivered = await cameraPage.evaluate(() => window.__cameraResultDelivered);
     for (const group of ['eyes', 'mouth', 'physics']) {
       await cameraPage.locator(`[data-parameter-group="${group}"]`).screenshot({ path: path.join(qaRoot, `camera-editable-${group}.png`) });
     }
@@ -1388,6 +1413,7 @@ async function checkPreview() {
     ...voice.checks,
     cameraDeviceSharesSelectStyle: cameraDeviceStyle.matches && cameraDeviceStyle.height >= 44,
     cameraSensitivityStartsStronger: cameraSensitivity.value === 1.5 && cameraSensitivity.max === 3,
+    cameraDeliversPoseOnInference: fakeCamera.skipped || fakeCamera.running.resultDelivered === true,
     horizontalTurnsPreserveIrisProportions: turnIrisAreas.every(([left, right]) => left > 0 && right > 0 &&
       Math.abs((left / right) / (turnIrisAreas[0][0] / turnIrisAreas[0][1]) - 1) < .10),
     trackingVerticalDirectionsMatchCanvas: directionNeutral.count > 0 &&
