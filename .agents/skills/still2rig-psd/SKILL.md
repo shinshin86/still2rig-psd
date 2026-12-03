@@ -1,6 +1,6 @@
 ---
 name: still2rig-psd
-description: Convert a user-provided static anime character image into a verified rig-ready PSD by coordinating the Still2Rig PSD local job CLI with a user-approved Google Colab session through Colab MCP Go, or with Codex image generation instead of See-through. Use for Still2Rig PSD conversion, repair, import, or QA requests; do not use for unrelated PSD editing or general browser automation.
+description: Convert a static anime character image into a verified layered PSD with See-through or Codex image generation. Ask which method to use for a new conversion when unspecified. Use for Still2Rig PSD conversion, repair, import, or QA requests; do not use for unrelated PSD editing or general browser automation.
 ---
 
 # Still2Rig PSD
@@ -8,21 +8,36 @@ description: Convert a user-provided static anime character image into a verifie
 Use the project CLI as the source of truth for job state and generated Colab
 cells. Run commands from the repository root.
 
+## Choose a method for a new PSD
+
+If the user names a method, use it. Otherwise explain the two options and ask
+which they prefer before route-specific setup, opening Colab, or sending images:
+
+- **See-through** separates the image into layers on a GPU. The Colab workflow
+  requires the user to select an L4 and approve the connection. Users with a
+  local See-through installation can run it on their own GPU.
+- **Codex image generation** sends the source image and crops to Codex to draw
+  hidden parts and separate layers. It requires an agent that can call Codex
+  image generation. The user does not need Colab or a local GPU.
+
+If a method is unavailable, explain the missing prerequisite and let the user
+decide how to proceed. Naming the agent (Codex or Claude Code) does not select
+a method. When the user has already chosen a method and approved the specified
+image transfer, proceed without repeating the question. For repair, import, or
+QA on an existing job, continue from its recorded state.
+
 ## Preflight and job creation
 
-1. Run `npm run doctor`. Resolve missing local prerequisites without modifying
-   global Codex configuration. Installing software still requires normal user
-   approval.
+1. Check the local Node.js, Python, and Pillow prerequisites. For See-through
+   on Colab, also run `npm run doctor` to check the bridge. Go and the Colab
+   bridge are only required for Colab. Get approval before installing missing
+   software and leave global Codex configuration unchanged.
 2. Run `npm run still2rig-psd -- prepare <image> [--name <job>]`.
-3. Confirm the copied input hash in `.still2rig-psd/jobs/<job>/job.json` before any
-   remote execution.
+3. Confirm the copied input hash in `.still2rig-psd/jobs/<job>/job.json`.
+4. Follow the selected method below. For a local See-through installation,
+   follow the [local GPU instructions](../../../README.md#using-another-agent-or-a-local-see-through).
 
-There are two routes after `prepare`. Use See-through (the Colab sections
-below) unless the user asks for Codex image generation or for a PSD without
-See-through. Then follow "Codex image generation route" instead and skip the
-Colab sections.
-
-## Codex image generation route (no See-through)
+## Codex image generation route
 
 This route splits the image by comparing it with drawings from Codex's built-in
 image generation. It needs no Colab or GPU. Only an agent that can call Codex
@@ -79,7 +94,8 @@ generated image or write a per-image fix script.
    `split-peel-preview` uses the registered face-parts map and the generated
    face by default. Pass `--face-source original` only when the user wants
    the original face kept exactly.
-7. Make the expressions:
+7. Make the requested expressions. If the user has deferred expression art,
+   skip this step and report the missing drawings in QA:
    - Run `expression-requests <job> --only eye_close,mouth_open`. If it asks for
      a closed mouth first, follow "Image-generated expressions" below for
      `mouth_close`.
@@ -425,7 +441,7 @@ PSDs both with and without optional artwork, and retain close-up evidence.
 
 ## Completion report
 
-Report the job id, input SHA-256, pinned See-through revision, PSD path and
+Report the method used, job id, input SHA-256, See-through revision if used, PSD path and
 SHA-256, contact sheet, structural QA result, expression readiness (including
 any `previewExpressions`), and the `motion-qa` result or that it was not run. A structurally valid PSD is not automatically a
 Live2D- or renderer-ready rig.

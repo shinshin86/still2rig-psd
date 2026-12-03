@@ -1960,7 +1960,8 @@ function recipientLabel(recipient: ExpressionRecipient): string {
 
 function startRequestMessage(): string {
   const common = [
-    'Google Colab のページを開く・ログインする・GPU（L4）を選ぶのは私が行います。必要になったら、開くページを案内して待ってください。',
+    '作成方法を指定していなければ、See-throughとCodexの画像生成の違いを説明し、どちらを使うか私に確認してください。',
+    'Google Colabを使う場合は私がログインしてGPU（L4）を選び、接続を承認します。Codexの画像生成を使う場合は、元画像や切り抜きを送る前に私の同意を得てください。',
     '完成したら、プレビュー画面の一覧に新しいPSDが出ることを確かめ、品質検査の結果を報告してください。',
     '閉じた目と開いた口の絵の画像生成は、私が別に依頼するまで行わないでください。',
     'コミット・pushはしないでください。',

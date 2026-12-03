@@ -1,6 +1,8 @@
 # Architecture and provenance
 
-Still2Rig PSD separates trust and compute into four boundaries.
+Both creation methods assemble and check the PSD locally. The Codex image
+generation method sends the source image and crops to Codex with the user's
+approval. The See-through workflow on Google Colab spans four boundaries.
 
 1. **Local project**: stores the original image copy, job manifest, generated
    cells, imported bundle, PSD, and QA under the ignored `.still2rig-psd/`
