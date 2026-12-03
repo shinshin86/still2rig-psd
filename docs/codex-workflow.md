@@ -1,7 +1,11 @@
-# Codex workflow
+# PSD creation with a coding agent
 
-This runbook describes the decisions Codex must preserve. The repository skill
-contains the concise version used during normal work.
+For a new PSD, ask which method the user wants if their request leaves it open.
+See-through separates the image on a GPU. Codex image generation draws hidden
+parts using the source image and crops, with the user's approval. Follow the
+[conversion skill](../.agents/skills/still2rig-psd/SKILL.md) for the selected method.
+
+The steps below cover **See-through on Google Colab**.
 
 ## 1. Preflight
 

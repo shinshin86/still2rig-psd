@@ -1,8 +1,7 @@
 # Still2Rig PSD
 
-Turn one static anime character image into a structured, QA-checked PSD with
-an AI coding agent, See-through on Google Colab or your own GPU, and a built-in
-motion preview.
+Turn a character illustration into a layered PSD with See-through or Codex image
+generation. Open the PSD in the built-in WebUI to check how the avatar moves.
 
 [日本語版](README.ja.md)
 
@@ -13,16 +12,16 @@ automatic blinking, hair and full-body motion, positioning, and zoom.
 While working in OBS, you can also switch expressions from Stream Deck,
 Shortcuts, or curl. See [external expression controls](webui/README.md#switching-expressions-from-other-apps).
 
-Still2Rig PSD is designed to be used from an AI coding agent. Attach an image,
-ask the agent to convert it, and the agent prepares the run, runs See-through,
-verifies the returned files, assembles the PSD, and reports the result.
-The quick start below uses Codex with a user-approved Google Colab session. With
-Colab, you remain in control of Google sign-in, the Chrome profile, GPU
-selection, and Colab connection approval.
-It works with Codex, Claude Code, and other AI coding agents, and See-through
-can run on your own GPU instead of Colab. See "Using another agent or a local
-See-through" below. You can also skip See-through and build the PSD with Codex
-image generation; see "Making a PSD with Codex image generation" below.
+Attach an image and ask your agent to “make a PSD avatar from this image.”
+If you haven't specified a method, the agent explains the two options and asks
+which you want before sending the image anywhere.
+
+| Method | How it separates the layers | What you need |
+| --- | --- | --- |
+| See-through | Separates the illustration into parts on a GPU. | An approved Google Colab L4 session or your own See-through installation on a GPU. |
+| Codex image generation | Uses the source image and generated drawings to reconstruct hidden parts. | An agent with access to Codex image generation and your approval to send the image and crops to it. No Colab setup or local GPU is required. |
+
+Both methods use local tools to assemble the PSD and check the result.
 
 > **Status: v0.1 alpha.** A single neutral image cannot reliably provide real
 > closed-eye and alternate-mouth artwork. Still2Rig PSD reports missing
@@ -30,6 +29,7 @@ image generation; see "Making a PSD with Codex image generation" below.
 
 ## What it uses
 
+- Codex image generation for drawing hidden parts and mapping visible layers
 - [See-through](https://github.com/shitagaki-lab/see-through) for semantic
   single-image layer decomposition
 - [Colab MCP Go](https://github.com/shinshin86/colab-mcp-go) for local,
@@ -41,10 +41,6 @@ image generation; see "Making a PSD with Codex image generation" below.
   feedback for slower PSD rebuilds, and safe export
 
 ## Using another agent or a local See-through
-
-The steps in this README are written for Codex with Google Colab, but neither is
-required. It works with Codex, Claude Code, and other AI coding agents, and
-See-through can run on your own GPU instead of Colab.
 
 - **Agents other than Codex (Claude Code, for example):** the workflow is
   written in `.agents/skills/still2rig-psd/SKILL.md` and `AGENTS.md`. Ask your
@@ -58,10 +54,9 @@ See-through can run on your own GPU instead of Colab.
   layers are imported in this project's format, PSD assembly, QA, and the WebUI
   preview work the same way as with Colab.
 
-## Making a PSD with Codex image generation (no See-through)
+## Making a PSD with Codex image generation
 
-You can also build the PSD without See-through, using Codex's built-in image
-generation. This route needs neither Colab nor a GPU. Codex draws the parts
+Codex draws the parts
 hidden behind the front hair and other front parts, and the local tools split
 the layers by comparing those drawings with your image.
 
@@ -70,7 +65,7 @@ the layers by comparing those drawings with your image.
 - **What is sent:** your image and crops of it go to Codex image generation.
   Codex asks before sending anything.
 - **How to ask:** attach the image and say, for example, "Make a PSD from this
-  image with Codex image generation, without See-through."
+  image with Codex image generation."
 
 Codex marks a few points by eye (eyes, brows, ears, mouth, nose, chin, hair
 part, bang tips, collar, and a box for glasses or a hat). It then generates the
@@ -96,27 +91,38 @@ Check the preview before you use the PSD.
 
 ## Quick start
 
-### 1. Install the requirements
+### Install the shared tools and request a PSD
 
-- Codex CLI, IDE extension, or desktop app
-- Node.js 20.19 or newer
-- Python 3.9 or newer with Pillow
-- Go 1.25 or newer
-- A Google Colab account with an L4 runtime available
-
-From the project root:
+Install Node.js 20.19 or newer and Python 3.9 or newer. From the project root, run:
 
 ```bash
 npm install
 python3 -m pip install -r requirements-local.txt
+```
+
+Open the project in your coding agent. Attach a PNG, JPEG or WebP image, or
+provide its local path. In Codex, for example:
+
+```text
+Use $still2rig-psd to make a layered PSD avatar from this image. Check the
+result and tell me how to open the preview.
+```
+
+You can name a method in the request or choose one when the agent asks. For
+Codex image generation, approve the images to be sent and follow the
+[generation steps](#making-a-psd-with-codex-image-generation).
+
+### If you choose See-through on Google Colab
+
+You need Go 1.25 or newer and a Google Colab account with an L4 runtime.
+
+```bash
 go install github.com/shinshin86/colab-mcp-go/cmd/colab-mcp-go@v0.0.0-20260824110853-5c9e997958bf
 npm run doctor
 ```
 
 Make sure `$(go env GOPATH)/bin` is on `PATH` before starting Codex.
 The install command pins the Colab MCP Go revision tested by this project.
-
-### 2. Start Codex in this project
 
 Open the project root in Codex and trust the repository-scoped
 `.codex/config.toml`. Restart Codex once if the Colab MCP tools do not appear in
@@ -131,18 +137,7 @@ process on an available port. Other Colab MCP processes can remain running. A
 Codex restart is needed only when loading a changed MCP configuration into the
 current session, not for every PSD conversion.
 
-### 3. Attach an image and ask Codex
-
-Attach a PNG, JPEG, or WebP anime character image, or provide its local path,
-then use a request such as:
-
-```text
-Use $still2rig-psd to convert this static anime character image into a verified
-layered PSD through my approved Google Colab session. Continue through import,
-PSD assembly, and QA, then tell me how to open the preview.
-```
-
-Codex then:
+Once Colab is set up, the agent:
 
 1. Copies the image into the Git-ignored work area and records its SHA-256 hash.
 2. Generates the exact upload, setup, inference, and download cells.
@@ -159,7 +154,7 @@ path if it cannot locate the download automatically.
 The Colab URL contains a connection token. Do not publish it, share it, or
 include it in screenshots.
 
-### 4. Preview the PSD
+### Preview the PSD
 
 Start the built-in local preview:
 
@@ -249,7 +244,7 @@ reports what it inherited. Use `--no-layer-overrides` to deliberately drop them.
 If a legacy repair's overrides cannot be found, repair stops and asks for an
 explicit directory or removal instead of discarding corrected layers.
 
-## Automation and consent boundaries
+## Automation and consent on Google Colab
 
 | Codex handles | You control |
 | --- | --- |
@@ -271,7 +266,7 @@ directory:
 .still2rig-psd/jobs/<name>/
   input/                 copied source image
   colab/                 generated notebook cells
-  raw/imported/          verified See-through result
+  raw/imported/          verified layer bundle
   processed/layers/      cleaned full-canvas layers
   output/<name>.psd      assembled PSD
   reports/               contact sheet and QA reports
@@ -339,7 +334,8 @@ only after the repaired build succeeds.
 
 - The Colab MCP bridge listens on localhost and requires a random connection
   token.
-- The source image and generated cells are sent to the user-approved Colab
+- With Codex image generation, the source image and crops go to Codex with your approval.
+- With See-through on Colab, the source image and generated cells go to the approved Colab
   runtime for processing. The runtime remains assigned until the user releases
   it.
 - The built-in preview listens on `127.0.0.1` and serves only known generated

@@ -1451,7 +1451,9 @@ async function checkPreview() {
     startRequestCopiesConversionMessage:
       startRequestInitiallyOpen === false &&
       codexStartRequest.message.startsWith('$still2rig-psd') &&
-      codexStartRequest.message.includes('Google Colab') &&
+      [codexStartRequest, claudeStartRequest].every(({ message }) =>
+        message.includes('See-throughとCodexの画像生成') && message.includes('どちらを使うか私に確認') &&
+        message.includes('元画像や切り抜きを送る前に私の同意') && !message.includes('同意済み')) &&
       codexStartRequest.message.endsWith('画像ファイルの場所: ') &&
       !codexStartRequest.message.includes('Claude Code') &&
       !codexStartRequest.message.includes(repositoryRoot) &&
