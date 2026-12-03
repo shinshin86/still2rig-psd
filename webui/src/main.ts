@@ -1,3 +1,4 @@
+import { detailLayers } from './rig/detailMotion';
 import { expressionPresets, expressionParameterNames, expressionPresetValues, expressionPresetAvailability } from '../../src/expressionPresets.mjs';
 import { expressionRequestGroups, expressionGroupState, selectedExpressionArtwork, expressionFlowRequest, expressionArtworkLabel } from '../../src/expressionFlow.mjs';
 import { requestedExpressions } from '../../src/expressions.mjs';
@@ -8,16 +9,20 @@ import { installStreamControls } from './live/controls';
 import { installExpressionRemoteControls } from './live/expressionRemote';
 import { createExpressionTransition } from './expressionTransition.mjs';
 import { installCameraControls } from './tracking/controls';
-import type { TrackingInput } from './tracking/pose.mjs';
-import { detectAnime25RigFromBuffer } from './rig/anime25Rig';
+import { detectAnime25RigFromBuffer, type Anime25RigResult } from './rig/anime25Rig';
+import { createAvatarRuntime, type AvatarRuntimeKind } from './rig/avatarRuntime';
+import { installPointerLook } from './pointerLook';
 import {
-  createAnime25RigAvatar,
   DEFAULT_ANIME25_MOTION_TUNING,
   type Anime25MotionTuning,
   type Anime25RigAvatar,
+  type AvatarTrackingInput,
 } from './rig/anime25Renderer';
 import {
   createDefaultPsdMotionProfile,
+  DEFAULT_AVATAR_RUNTIME,
+  isExtendedMotionGroup,
+  readStoredPsdMotionProfile, saveStoredPsdMotionProfile, sha256Hex,
   DEFAULT_PSD_MOTION_PARAMETERS,
   PSD_MOTION_PARAMETER_DEFINITIONS,
   type PsdMotionParameterDefinition,
@@ -51,6 +56,8 @@ interface GeneratedPsd {
 }
 
 interface RigQaApi {
+  setRuntimeKind: (kind: AvatarRuntimeKind) => void;
+  getRuntimeKind: () => AvatarRuntimeKind | null;
   setFaceInspectionCapture: (enabled: boolean) => void;
   getFaceInspectionFrame: () => ReturnType<Anime25RigAvatar['getFaceInspectionFrame']>;
   getDrawingState: () => ReturnType<Anime25RigAvatar['getDrawingState']> | null;
@@ -58,7 +65,7 @@ interface RigQaApi {
   getMouthState: () => ReturnType<Anime25RigAvatar['getMouthState']> | null;
   getVoiceState: () => { state: string; active: boolean; liveTracks: number };
   setLiveEnabled: (enabled: boolean) => void;
-  setTrackingInput: (input: Partial<TrackingInput> | null, weight: number) => void;
+  setTrackingInput: (input: AvatarTrackingInput | null, weight: number) => void;
   getCameraState: () => { state: string; active: boolean; liveTracks: number };
   ready: boolean;
   error: string | null;
@@ -212,11 +219,26 @@ const zoomControl = requireElement<HTMLInputElement>('#zoom-control');
 const zoomValue = requireElement<HTMLOutputElement>('#zoom-value');
 const viewReset = requireElement<HTMLButtonElement>('#view-reset');
 const modeButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
+const hairModeButton = requireElement<HTMLButtonElement>('[data-mode="physics"]');
+const hairPreviewNote = requireElement<HTMLElement>('#hair-preview-note');
 const presetButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-motion-preset]')];
+const lookButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-look]')];
+const pointerLook = requireElement<HTMLInputElement>('#pointer-look');
+const conversationToggle = requireElement<HTMLButtonElement>('#conversation-motion-toggle');
+const detailToggle = requireElement<HTMLButtonElement>('#detail-motion-toggle');
+const runtimeSelect = requireElement<HTMLSelectElement>('#avatar-runtime');
+const saveDetail = requireElement<HTMLButtonElement>('#save-detail-motion');
+const detailStatus = requireElement<HTMLElement>('#detail-motion-status');
+const extendedDefinitions = PSD_MOTION_PARAMETER_DEFINITIONS.filter(definition => isExtendedMotionGroup(definition.group));
+let detailModelHash = '';
+function detailStorage(): Storage | null {
+  try { return window.localStorage; } catch { return null; }
+}
 const tuningPresetValue = requireElement<HTMLOutputElement>('#tuning-preset-value');
 const tuningInputIds = [
   'motion-intensity',
   'idle-scale',
+  'idle-head-scale',
   'breath-scale',
   'hair-wind-scale',
   'hair-amplitude-scale',
@@ -240,14 +262,16 @@ if (presetButtons.length !== 3) {
 }
 
 let avatar: Anime25RigAvatar | null = null;
+let activeRig: Anime25RigResult | null = null;
 let avatarParts = new Set<string>();
 let cameraControls: ReturnType<typeof installCameraControls> | null = null;
 let cameraActive = false;
 let voiceControls: ReturnType<typeof installVoiceControls> | null = null;
 let voiceActive = false;
 let voiceMouth: number | null = null;
-let liveInput: Partial<TrackingInput> | null = null;
+let liveInput: AvatarTrackingInput | null = null;
 let liveWeight = 0;
+let liveLookTarget: { x: number; y: number } | null = null;
 let livePublisher: ReturnType<typeof createLivePublisher> | null = null;
 let expressionRemote: ReturnType<typeof installExpressionRemoteControls> | null = null;
 let streamControls: ReturnType<typeof installStreamControls> | null = null;
@@ -263,7 +287,7 @@ let motionTuning: UiMotionTuning = {
   intensity: 1,
   ...DEFAULT_ANIME25_MOTION_TUNING,
 };
-let profileParameters: PsdMotionParameters = { ...DEFAULT_PSD_MOTION_PARAMETERS };
+let profileParameters: PsdMotionParameters = createDefaultPsdMotionProfile().parameters;
 let viewOffsetX = 0;
 let viewOffsetY = 0;
 const DEFAULT_VIEW_SCALE = 0.9;
@@ -312,6 +336,7 @@ const MOTION_PRESETS: Record<Exclude<MotionPreset, 'custom'>, UiMotionTuning> = 
   calm: {
     intensity: 0.65,
     idleScale: 0.6,
+    idleHeadScale: 0.6,
     breathScale: 0.75,
     hairWindScale: 0.5,
     hairAmplitudeScale: 0.65,
@@ -325,6 +350,7 @@ const MOTION_PRESETS: Record<Exclude<MotionPreset, 'custom'>, UiMotionTuning> = 
   active: {
     intensity: 1.15,
     idleScale: 1.15,
+    idleHeadScale: 1.15,
     breathScale: 1.1,
     hairWindScale: 1.2,
     hairAmplitudeScale: 1.15,
@@ -343,6 +369,7 @@ const PRESET_LABELS: Record<MotionPreset, string> = {
 const tuningKeys: Record<TuningInputId, keyof UiMotionTuning> = {
   'motion-intensity': 'intensity',
   'idle-scale': 'idleScale',
+  'idle-head-scale': 'idleHeadScale',
   'breath-scale': 'breathScale',
   'hair-wind-scale': 'hairWindScale',
   'hair-amplitude-scale': 'hairAmplitudeScale',
@@ -351,10 +378,13 @@ const tuningKeys: Record<TuningInputId, keyof UiMotionTuning> = {
 };
 
 const PARAMETER_GROUP_LABELS: Record<PsdMotionParameterGroup, string> = {
+  style: 'キャラクターの動き方',
+  pose: '重心',
   face: '姿勢・上半身',
   eyes: '目・眉',
   mouth: '口',
-  physics: '髪・物理',
+  physics: '髪・胸元',
+  detail: '髪・服・体の細かな揺れ',
 };
 
 const PARAMETER_LABELS: Partial<Record<PsdMotionParameterName, string>> = {
@@ -513,9 +543,11 @@ function applyProfileParameter(
   value: number,
   announce = true,
 ): void {
-  stopExpressionTransition();
-  if (expressionParameterNames.includes(definition.key)) avatar?.setEyeExpressionTarget(null);
-  if (expressionParameterNames.includes(definition.key)) syncExpressionSelection(null);
+  if (expressionParameterNames.includes(definition.key)) {
+    stopExpressionTransition();
+    avatar?.setEyeExpressionTarget(null);
+    syncExpressionSelection(null);
+  }
   profileParameters = {
     ...profileParameters,
     [definition.key]: normalizeParameterValue(definition, value),
@@ -535,33 +567,38 @@ function resetAdvancedProfileParameters(): void {
   stopExpressionTransition();
   avatar?.setEyeExpressionTarget(null);
   syncExpressionSelection('neutral');
-  profileParameters = { ...DEFAULT_PSD_MOTION_PARAMETERS };
+  profileParameters = createDefaultPsdMotionProfile(avatar?.runtimeKind).parameters;
   for (const name of advancedControls.keys()) syncAdvancedParameterControl(name);
   applyAvatarMotionMode(currentMode);
   api.setLabel('細かい設定を元に戻しました', 'すべて最初の値に戻しました。', 0);
 }
 
 function createAdvancedParameterControls(): void {
+  const hairTiming = requireElement<HTMLElement>('#hair-timing-controls');
   const definitions = PSD_MOTION_PARAMETER_DEFINITIONS.filter(
     (definition) => !BASIC_PARAMETER_KEYS.has(definition.key) && !definition.hidden,
   );
-  for (const group of ['face', 'eyes', 'mouth', 'physics'] as const) {
+  for (const group of ['style', 'pose', 'detail', 'face', 'eyes', 'mouth', 'physics'] as const) {
     const groupDefinitions = definitions.filter((definition) => definition.group === group);
     const details = document.createElement('details');
     details.className = 'parameter-group';
+    if (isExtendedMotionGroup(group)) {
+      details.dataset.extendedOnly = '';
+      details.hidden = true;
+    }
     details.dataset.parameterGroup = group;
     const summary = document.createElement('summary');
     const label = document.createElement('span');
     label.textContent = PARAMETER_GROUP_LABELS[group];
     const count = document.createElement('span');
     count.className = 'parameter-count';
-    count.textContent = `${groupDefinitions.length}項目`;
     summary.append(label, count);
     const grid = document.createElement('div');
     grid.className = 'parameter-grid';
     for (const definition of groupDefinitions) {
       const item = document.createElement('label');
       item.className = 'advanced-item';
+      if (definition.key === 'armY' || definition.key === 'armPos') item.dataset.originalOnly = '';
       const heading = document.createElement('span');
       heading.className = 'field-head';
       const name = document.createElement('span');
@@ -595,7 +632,7 @@ function createAdvancedParameterControls(): void {
       advancedControls.set(definition.key, { definition, range, number, unavailable });
       syncAdvancedParameterControl(definition.key);
       const update = (input: HTMLInputElement) => {
-        demoToken += 1;
+        cancelDemo();
         applyProfileParameter(definition, Number(input.value));
       };
       range.addEventListener('input', () => update(range));
@@ -607,11 +644,13 @@ function createAdvancedParameterControls(): void {
         const help = document.createElement('span'); help.className = 'tuning-note';
         help.textContent = '＋で目頭、−で目尻を下げます。'; item.append(help);
       }
-      grid.append(item);
+      if (definition.key === 'hairPeriodSeconds' || definition.key === 'hairAfterMotion') hairTiming.append(item);
+      else grid.append(item);
     }
     details.append(summary, grid);
     advancedParameterGroups.append(details);
   }
+  syncRuntimeControls(DEFAULT_AVATAR_RUNTIME);
 }
 
 function clampValue(value: number, min: number, max: number): number {
@@ -769,18 +808,22 @@ function setSelectedLayer(
   selectedPartBadge.hidden = workspaceMode !== 'layers';
   avatar?.setMotionEnabled(false);
   const selectedProfile = createDefaultPsdMotionProfile();
+  const part = selected.name.toLowerCase();
+  const openMouth = ['mouth_open', 'mouth_laugh', 'mouth_round', 'mouth_frown_open'].includes(part) ? 1 : 0;
   selectedProfile.parameters.eyeSmileL = selectedProfile.parameters.eyeSmileR = 0;
-  selectedProfile.parameters.eyeSmile = selected.name.toLowerCase() === 'eye_smile' ? 1 : 0;
-  selectedProfile.parameters.blush = selected.name.toLowerCase() === 'blush' ? 1 : 0;
-  selectedProfile.parameters.mouthLaugh = selected.name.toLowerCase() === 'mouth_laugh' ? 1 : 0;
-  selectedProfile.parameters.mouthRound = selected.name.toLowerCase() === 'mouth_round' ? 1 : 0;
-  selectedProfile.parameters.tears = selected.name.toLowerCase() === 'tears' ? 1 : 0;
-  selectedProfile.parameters.sweat = selected.name.toLowerCase() === 'sweat' ? 1 : 0;
-  selectedProfile.parameters.angerMark = selected.name.toLowerCase() === 'anger_mark' ? 1 : 0;
+  selectedProfile.parameters.eyeSmile = part === 'eye_smile' ? 1 : 0;
+  selectedProfile.parameters.blush = part === 'blush' ? 1 : 0;
+  selectedProfile.parameters.mouthLaugh = ['mouth_laugh','mouth_smile_close'].includes(part) ? 1 : 0;
+  selectedProfile.parameters.mouthFrown = ['mouth_frown','mouth_frown_open'].includes(part) ? 1 : 0;
+  selectedProfile.parameters.mouthRound = part === 'mouth_round' ? 1 : 0;
+  selectedProfile.parameters.tears = part === 'tears' ? 1 : 0;
+  selectedProfile.parameters.sweat = part === 'sweat' ? 1 : 0;
+  selectedProfile.parameters.angerMark = part === 'anger_mark' ? 1 : 0;
+  selectedProfile.parameters.expressionMouthOpen = openMouth;
   avatar?.setMotionProfile(selectedProfile);
-  avatar?.setMouthOpen(selected.name.toLowerCase() === requestedExpressions.find(item => item.registration === 'mouth')?.name ? 1 : 0);
-  avatar?.setEyeOpen(selected.name.toLowerCase() === requestedExpressions.find(item => item.registration === 'eyes')?.name ? 0 : 1);
-  flashLayerFocus(selected.name.toLowerCase());
+  avatar?.setMouthOpen(openMouth);
+  avatar?.setEyeOpen(part === requestedExpressions.find(item => item.registration === 'eyes')?.name ? 0 : 1);
+  flashLayerFocus(part);
   announceLayerEdit(`${selected.label}を選びました。水色の印と、明るく表示された部分を確認してください。`);
   if (layerOrderDetails.open) {
     window.requestAnimationFrame(() => {
@@ -1312,6 +1355,7 @@ function confirmDiscardLayerChanges(): boolean {
 function setWorkspaceMode(mode: WorkspaceMode): void {
   if ((mode === 'layers' && layerEditTab.disabled) || (mode === 'camera' && cameraTab.disabled)) return;
   workspaceMode = mode;
+  if (mode !== 'motion') setLookTarget(null);
   document.body.dataset.workspaceMode = mode;
   motionTab.setAttribute('aria-selected', String(mode === 'motion'));
   layerEditTab.setAttribute('aria-selected', String(mode === 'layers'));
@@ -1321,7 +1365,7 @@ function setWorkspaceMode(mode: WorkspaceMode): void {
   layerEditPanel.hidden = mode !== 'layers';
   previewModeBadge.hidden = mode !== 'layers';
   selectedPartBadge.hidden = mode !== 'layers' || !selectedEditableLayer();
-  demoToken += 1;
+  cancelDemo();
   if (mode === 'layers') {
     cameraControls?.stop();
     voiceControls?.stop();
@@ -1338,12 +1382,12 @@ function setWorkspaceMode(mode: WorkspaceMode): void {
   } else {
     hideCanvasPickMenu(true);
     clearLayerFocus();
-    applyAvatarMotionMode(currentMode);
+    selectMode(currentMode);
     statusNode.textContent = '準備完了';
-    phaseNode.textContent = 'PSD読み込み完了';
-    detailNode.textContent = mode === 'camera'
-      ? 'カメラを開始すると、顔の動きに合わせて動かせます。'
-      : '「動きを自動チェック」または個別の操作を試せます。';
+    if (mode === 'camera') {
+      phaseNode.textContent = 'カメラで動かす';
+      detailNode.textContent = 'カメラを開始すると、顔の動きに合わせて動かせます。';
+    }
   }
   renderLayerEditor();
 }
@@ -1371,12 +1415,13 @@ function applyMotionTuning(
   motionTuning = {
     intensity: clampValue(value.intensity ?? motionTuning.intensity, 0, 1.5),
     idleScale: clampValue(value.idleScale ?? motionTuning.idleScale, 0, 1.5),
+    idleHeadScale: clampValue(value.idleHeadScale ?? value.idleScale ?? motionTuning.idleHeadScale, 0, 1.5),
     breathScale: clampValue(value.breathScale ?? motionTuning.breathScale, 0, 1.5),
     hairWindScale: clampValue(value.hairWindScale ?? motionTuning.hairWindScale, 0, 1.5),
     hairAmplitudeScale: clampValue(
       value.hairAmplitudeScale ?? motionTuning.hairAmplitudeScale,
       0,
-      1.5,
+      2,
     ),
     hairSoftnessScale: clampValue(
       value.hairSoftnessScale ?? motionTuning.hairSoftnessScale,
@@ -1441,8 +1486,15 @@ function canvasPoint(clientX: number, clientY: number): { x: number; y: number }
 }
 
 function applyAvatarMotionMode(mode: QaMode): void {
+  const conversationOn = profileParameters.conversationMotion > 0;
+  conversationToggle.setAttribute('aria-pressed', String(conversationOn));
+  conversationToggle.textContent = conversationOn ? 'ON' : 'OFF';
+  const detailOn = profileParameters.detailMotion > 0;
+  detailToggle.setAttribute('aria-pressed', String(detailOn));
+  detailToggle.textContent = detailOn ? 'ON' : 'OFF';
   if (!avatar) return;
   const profile: PsdMotionProfile = createDefaultPsdMotionProfile();
+  profile.runtimeKind = avatar.runtimeKind;
   profile.parameters = {
     ...profileParameters,
     eyeOpenL: eyeOpen,
@@ -1463,27 +1515,72 @@ function applyAvatarMotionMode(mode: QaMode): void {
   avatar.setMouthOpen(mouthOpen);
 }
 
+function syncRuntimeControls(kind: AvatarRuntimeKind): void {
+  runtimeSelect.value = kind;
+  for (const element of document.querySelectorAll<HTMLElement>('[data-extended-only]')) {
+    element.hidden = kind !== 'extended';
+  }
+  for (const element of advancedParameterGroups.querySelectorAll<HTMLElement>('[data-original-only]')) {
+    element.hidden = kind !== 'original';
+  }
+  let total = 0;
+  for (const group of advancedParameterGroups.querySelectorAll<HTMLElement>('.parameter-group')) {
+    const count = group.querySelectorAll('.advanced-item:not([hidden])').length;
+    group.querySelector('.parameter-count')!.textContent = `${count}項目`;
+    if (!group.hidden) total += count;
+  }
+  requireElement<HTMLElement>('#advanced-count').textContent = `${total}項目`;
+}
+
+function selectRuntime(kind: AvatarRuntimeKind): void {
+  if (!activeRig || !avatar || avatar.runtimeKind === kind) return;
+  setLookTarget(null);
+  const previous = avatar;
+  const pose = previous.getAnimationState();
+  const next = createAvatarRuntime(kind, canvas, activeRig);
+  avatar = next;
+  previous.dispose();
+  profileParameters.detailMotion = kind === 'extended' ? 1 : 0;
+  syncRuntimeControls(kind);
+  syncViewTransform();
+  applyAvatarMotionMode(currentMode);
+  next.setTrackingInput(liveInput, liveWeight);
+  next.setVoiceMouth(voiceMouth);
+  if (selectedExpressionId) next.setEyeExpressionTarget(expressionPresetValues(selectedExpressionId, avatarParts));
+  next.setAnimationState(pose);
+  setCameraConflicts(cameraActive);
+  detailStatus.textContent = '';
+  void livePublisher?.orderChanged();
+}
+
 function selectMode(mode: QaMode): void {
   currentMode = mode;
-  api.setMode(mode);
+  applyAvatarMotionMode(mode);
   for (const button of modeButtons) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
-  const labels: Record<QaMode, string> = { static: '静止表示', physics: '髪揺れ', 'idle-physics': '全身＋髪' };
+  const labels: Record<QaMode, string> = { static: '待機モーション停止', physics: '髪の揺れを再生中', 'idle-physics': '全身の待機モーションを再生中' };
   const details: Record<QaMode, string> = {
-    static: '自動まばたき以外のモーションを止めます。',
-    physics: '顔と胴体を固定し、髪だけを動かします。',
-    'idle-physics': '呼吸・上半身・髪をまとめて動かします。',
+    static: '自動まばたきは、目の設定に従います。',
+    physics: '髪の揺れを繰り返し再生します。',
+    'idle-physics': '体の揺れ、顔の向き、呼吸の大きさを調整できます。',
   };
   api.setLabel(labels[mode], details[mode], 0);
 }
 
+function cancelDemo(): void {
+  demoToken += 1;
+  demoStop.hidden = true;
+}
+
 async function runDemo(): Promise<void> {
   const token = ++demoToken;
+  demoStop.hidden = false;
   selectMode('static');
-  api.setLabel('動きを自動チェック', '口 → まばたき → 髪揺れ → 全身＋髪', 0.05);
+  api.setLabel('動きを自動チェック', '口の開閉を確認中', 0.05);
   for (let cycle = 0; cycle < 2 && token === demoToken; cycle += 1) {
     for (let step = 0; step <= 10 && token === demoToken; step += 1) { api.setState(1, step / 10); syncControls(); await delay(55); }
     for (let step = 9; step >= 0 && token === demoToken; step -= 1) { api.setState(1, step / 10); syncControls(); await delay(55); }
   }
+  if (token !== demoToken) return;
   api.setLabel('動きを自動チェック', 'まばたきを確認中', 0.35);
   for (let cycle = 0; cycle < 2 && token === demoToken; cycle += 1) {
     for (let step = 10; step >= 0 && token === demoToken; step -= 1) { api.setState(step / 10, 0); syncControls(); await delay(42); }
@@ -1491,10 +1588,17 @@ async function runDemo(): Promise<void> {
     for (let step = 1; step <= 10 && token === demoToken; step += 1) { api.setState(step / 10, 0); syncControls(); await delay(42); }
   }
   if (token !== demoToken) return;
-  api.setState(1, 0); syncControls(); selectMode('physics'); api.setLabel('動きを自動チェック', '髪揺れを確認中', 0.62); await delay(3500);
+  api.setState(1, 0);
+  syncControls();
+  if (!hairModeButton.disabled) {
+    selectMode('physics');
+    api.setLabel('動きを自動チェック', '髪揺れを確認中', 0.62);
+    await delay(3500);
+    if (token !== demoToken) return;
+  }
+  selectMode('idle-physics'); api.setLabel('動きを自動チェック', '全身の待機モーションを確認中', 0.82); await delay(5000);
   if (token !== demoToken) return;
-  selectMode('idle-physics'); api.setLabel('動きを自動チェック', '全身＋髪を確認中', 0.82); await delay(5000);
-  if (token !== demoToken) return;
+  demoStop.hidden = true;
   selectMode('static'); api.setLabel('自動チェック完了', '続けて個別の操作を試せます。', 1);
 }
 
@@ -1504,7 +1608,14 @@ function setVoiceMouth(value: number | null): void {
   if (voiceMouth !== null) livePublisher?.enable();
 }
 
+function setLookTarget(target: { x: number; y: number } | null): void {
+  liveLookTarget = target;
+  avatar?.setLookTarget(target);
+}
+
 const api: RigQaApi = {
+  setRuntimeKind: selectRuntime,
+  getRuntimeKind() { return avatar?.runtimeKind ?? null; },
   setFaceInspectionCapture(enabled) { avatar?.setFaceInspectionCapture(enabled); },
   getFaceInspectionFrame() { return avatar?.getFaceInspectionFrame() ?? null; },
   getDrawingState() { return avatar?.getDrawingState() ?? null; },
@@ -1544,10 +1655,7 @@ const api: RigQaApi = {
     avatar?.setMouthOpen(mouthOpen);
   },
   setExpression: selectExpression,
-  setMode(mode) {
-    currentMode = mode;
-    applyAvatarMotionMode(mode);
-  },
+  setMode: selectMode,
   setAutoBlink(enabled) {
     autoBlinkEnabled = enabled;
     syncBlinkControls();
@@ -1609,7 +1717,7 @@ const api: RigQaApi = {
 window.rigQa = api;
 
 function setLoadingState(fileName: string): void {
-  demoToken += 1;
+  cancelDemo();
   api.error = null;
   statusNode.textContent = '読込中';
   phaseNode.textContent = 'PSDを読み込み中';
@@ -1646,16 +1754,32 @@ async function activatePsd(
     throw new Error(detection.reason || 'Anime2.5リグとして利用できないPSDです。');
   }
 
-  const nextAvatar = createAnime25RigAvatar(canvas, detection.rig);
+  let kind = avatar?.runtimeKind ?? DEFAULT_AVATAR_RUNTIME;
+  if (!options.editorRefresh) {
+    const hash = await sha256Hex(buffer).catch(() => '');
+    if (token !== loadToken) return;
+    detailModelHash = hash;
+    const saved = readStoredPsdMotionProfile(detailStorage(), hash);
+    kind = saved.profile.runtimeKind;
+    for (const { key } of extendedDefinitions) {
+      profileParameters[key] = saved.profile.parameters[key];
+      syncAdvancedParameterControl(key);
+    }
+    detailStatus.textContent = saved.found ? 'このPSDの設定を読み込みました。' : '';
+  }
+  const nextAvatar = createAvatarRuntime(kind, canvas, detection.rig);
   if (token !== loadToken) {
     nextAvatar.dispose();
     return;
   }
   const previousAvatar = avatar;
+  setLookTarget(null);
   clearLayerFocus();
   cameraControls?.stop();
   voiceControls?.stop();
   avatar = nextAvatar;
+  activeRig = detection.rig;
+  syncRuntimeControls(kind);
   avatarParts = new Set(detection.summary.partsFound);
   stopExpressionTransition();
   if (!options.editorRefresh && selectedExpressionId) {
@@ -1678,6 +1802,10 @@ async function activatePsd(
   modelNode.textContent = fileName;
   document.body.dataset.avatarReady = 'true';
   setAvatarControlsDisabled(false);
+  hairModeButton.disabled = detection.summary.strandCount === 0;
+  tuningInputs['hair-amplitude-scale'].disabled = hairModeButton.disabled;
+  hairPreviewNote.textContent = hairModeButton.disabled ? 'このPSDでは、個別に揺らせる髪のパーツが見つかりませんでした。' : '';
+  hairPreviewNote.hidden = !hairModeButton.disabled;
   currentMode = 'static';
   if (workspaceMode === 'layers') {
     avatar.setMotionEnabled(false);
@@ -1691,7 +1819,7 @@ async function activatePsd(
   if (!options.editorRefresh) statusNode.textContent = '準備完了';
   reportNode.textContent = JSON.stringify({ summary: detection.summary, anchors: detection.rig.anchors }, null, 2);
   if (!options.editorRefresh) {
-    api.setLabel('PSD読み込み完了', '「動きを自動チェック」または個別の操作を試せます。', 1);
+    api.setLabel('PSD読み込み完了', '「全身を動かす」で待機モーションを再生できます。', 1);
   }
   document.body.dataset.fileLoadState = 'ready';
 }
@@ -1963,7 +2091,9 @@ function setAvatarControlsDisabled(disabled: boolean): void {
     mouthControl,
     blinkToggle,
     zoomControl,
+    pointerLook,
     viewReset,
+    ...lookButtons, conversationToggle, detailToggle, saveDetail,
     ...modeButtons,
     ...presetButtons,
     ...document.querySelectorAll<HTMLButtonElement>('[data-expression-preset]'),
@@ -1974,6 +2104,8 @@ function setAvatarControlsDisabled(disabled: boolean): void {
     demoStop,
   ];
   for (const control of controls) control.disabled = disabled;
+  runtimeSelect.disabled = disabled;
+  saveDetail.disabled = disabled || !detailModelHash;
   cameraTab.disabled = disabled;
   cameraControls?.setAvatarReady(!disabled);
   voiceControls?.setAvatarReady(!disabled);
@@ -1982,6 +2114,9 @@ function setAvatarControlsDisabled(disabled: boolean): void {
 
 function setCameraConflicts(active: boolean): void {
   cameraActive = active;
+  pointerLook.disabled = active || avatar?.runtimeKind !== 'extended';
+  if (active) setLookTarget(null);
+  for (const button of lookButtons) button.disabled = active || !avatar;
   const anyActive = active || voiceActive;
   cameraActiveIndicator.hidden = !anyActive;
   cameraTab.setAttribute('aria-label', anyActive ? 'カメラで動かす（動作中）' : 'カメラで動かす');
@@ -2007,19 +2142,68 @@ function setCameraConflicts(active: boolean): void {
     'angleX', 'angleY', 'angleZ', 'body', 'eyeOpenL', 'eyeOpenR',
     'eyeX', 'eyeY', 'mouthOpen',
   ]);
+  const hasHangingHeadwear = avatar?.hasHangingHeadwear() ?? false;
+  const hasAuthoredHem = avatar?.hasAuthoredHem() ?? false;
+  const hasBow = activeRig?.layers.some(layer => layer.motionRegions?.some(region => region.bows?.length));
   for (const [name, control] of advancedControls) {
+    if (control.definition.group === 'pose') {
+      const available = avatar?.hasWeightShift();
+      control.range.disabled = control.number.disabled = !available;
+      control.unavailable.hidden = Boolean(available);
+      control.unavailable.textContent = 'このPSDでは重心を移せる範囲の胴体が見つかりませんでした。';
+      continue;
+    }
     const part = name === 'eyeSurprised' ? 'eyes_surprised' : name === 'eyeShy' ? 'eyes_shy' : name === 'eyeFlustered' ? 'eyes_flustered' : name === 'eyeHalf' ? 'eyes_half' : name === 'eyeSad' ? 'eyes_sad' : name === 'eyeAngry' ? 'eyes_angry' : name === 'mouthFrown' ? 'mouth_frown' : name.startsWith('eyeSmile') ? 'eye_smile' : name === 'blush' || name === 'tears' || name === 'sweat' ? name : name === 'angerMark' ? 'anger_mark' : name === 'mouthLaugh' ? 'mouth_laugh' : name === 'mouthRound' ? 'mouth_round' : null;
-    const missing = Boolean(part && !avatarParts.has(part));
+    const detailParts = detailLayers[name as keyof typeof detailLayers];
+    const missingOrnament = name === 'detailOrnamentRoot' && !hasHangingHeadwear;
+    const detailMissing = name === 'hairPeriodSeconds' || name === 'hairAfterMotion'
+      ? !activeRig?.layers.some(layer => layer.strands?.length)
+      : detailParts && !detailParts.some(candidate => avatarParts.has(candidate)) && !(name === 'detailAccessory' && (hasHangingHeadwear || hasBow))
+        && !(name === 'detailSkirt' && hasAuthoredHem);
+    const missing = Boolean(missingOrnament || detailMissing || (part && !avatarParts.has(part)));
     control.unavailable.hidden = !missing;
-    control.unavailable.textContent = missing ? `このPSDには${PARAMETER_LABELS[name]}の絵がありません。` : '';
-    const disabled = !avatar || missing || (active && trackedParameters.has(name)) || (voiceActive && name === 'mouthOpen');
+    control.unavailable.textContent = missingOrnament ? 'このPSDでは、揺らせる縦長の髪飾りを検出できませんでした。' :
+      detailMissing ? 'この動きに使える独立したパーツがありません。' : missing ? `このPSDには${PARAMETER_LABELS[name]}の絵がありません。` : '';
+    const disabled = !avatar || (isExtendedMotionGroup(control.definition.group) && avatar.runtimeKind !== 'extended') ||
+      missing || (active && trackedParameters.has(name)) || (voiceActive && name === 'mouthOpen');
     control.range.disabled = disabled;
     control.number.disabled = disabled;
   }
-  if (anyActive) demoToken += 1;
+  if (anyActive) cancelDemo();
 }
 
 function installEventListeners(): void {
+  runtimeSelect.addEventListener('change', () => {
+    try { selectRuntime(runtimeSelect.value === 'extended' ? 'extended' : 'original'); }
+    catch {
+      if (avatar) syncRuntimeControls(avatar.runtimeKind);
+      detailStatus.textContent = '動きの方式を切り替えられませんでした。';
+    }
+  });
+  saveDetail.addEventListener('click', () => {
+    if (!detailModelHash) return;
+    const storage = detailStorage();
+    const saved = readStoredPsdMotionProfile(storage, detailModelHash);
+    if (saved.ok) {
+      saved.profile.runtimeKind = avatar?.runtimeKind ?? DEFAULT_AVATAR_RUNTIME;
+      for (const { key } of extendedDefinitions) saved.profile.parameters[key] = profileParameters[key];
+    }
+    const ok = saved.ok && saveStoredPsdMotionProfile(storage, detailModelHash, saved.profile).ok;
+    detailStatus.textContent = ok ? 'このブラウザに保存しました。次に同じPSDを開くと反映されます。' : 'このブラウザに保存できませんでした。';
+  });
+  for (const button of lookButtons) button.addEventListener('click', () => {
+    api.setProfileParameter('eyeX', Number(button.dataset.look));
+  });
+  conversationToggle.addEventListener('click', () => {
+    profileParameters.conversationMotion = profileParameters.conversationMotion ? 0 : 1;
+    applyAvatarMotionMode(currentMode);
+    void livePublisher?.orderChanged();
+  });
+  detailToggle.addEventListener('click', () => {
+    profileParameters.detailMotion = profileParameters.detailMotion ? 0 : 1;
+    applyAvatarMotionMode(currentMode);
+    void livePublisher?.orderChanged();
+  });
   createAdvancedParameterControls();
   const expressionButtons = requireElement<HTMLElement>('#expression-buttons');
   for (const [index, preset] of expressionPresets.entries()) {
@@ -2034,20 +2218,27 @@ function installEventListeners(): void {
     option.append(button); expressionButtons.append(option);
   }
   cameraControls = installCameraControls({
-    input(input, weight) { api.setTrackingInput(input, weight); },
+    input(input, weight) {
+      if (input && avatar?.runtimeKind === 'extended') {
+        const { body, ...measured } = input;
+        // Conversation motion already supplies lean. Otherwise retain the webcam
+        // estimate for balance, while the shoulder turn follows the measured head.
+        api.setTrackingInput(profileParameters.conversationMotion ? measured : { ...measured, estimatedBody: body }, weight);
+      } else api.setTrackingInput(input, weight);
+    },
     active(active) { setCameraConflicts(active); if (active) livePublisher?.enable(); },
   });
   voiceControls = installVoiceControls({
     level: setVoiceMouth,
     active(active) { voiceActive = active; setCameraConflicts(cameraActive); if (active) livePublisher?.enable(); },
   });
-  streamControls = installStreamControls(() => activeGeneratedPsdId, () => livePublisher?.enable());
+  streamControls = installStreamControls(() => activeGeneratedPsdId, () => livePublisher?.enable(), () => avatar?.runtimeKind ?? DEFAULT_AVATAR_RUNTIME);
   livePublisher = createLivePublisher(() => {
     advanceExpression(performance.now());
     return activeGeneratedPsdId && avatar ? {
-    psd: activeGeneratedPsdId, input: liveInput, weight: liveWeight, voiceMouth,
+    psd: activeGeneratedPsdId, input: liveInput, weight: liveWeight, voiceMouth, lookTarget: liveLookTarget,
     layerOrder: layerOrderSignature(currentLayerOrder) === layerOrderSignature(originalLayerOrder) ? null : [...currentLayerOrder],
-    settings: { mode: currentMode, autoBlink: autoBlinkEnabled, eyeOpen, mouthOpen,
+    settings: { runtimeKind: avatar.runtimeKind, mode: currentMode, autoBlink: autoBlinkEnabled, eyeOpen, mouthOpen,
       parameters: { ...profileParameters }, tuning: { ...motionTuning } },
     } : null;
   }, message => streamControls?.status(message));
@@ -2215,19 +2406,19 @@ function installEventListeners(): void {
   });
 
   eyeControl.addEventListener('input', () => {
-    demoToken += 1;
+    cancelDemo();
     api.setState(Number(eyeControl.value) / 100, mouthOpen);
     syncControls();
     api.setLabel('手動操作', '目の開閉を調整中', Number(eyeControl.value) / 100);
   });
   mouthControl.addEventListener('input', () => {
-    demoToken += 1;
+    cancelDemo();
     api.setState(eyeOpen, Number(mouthControl.value) / 100);
     syncControls();
     api.setLabel('手動操作', '口の開閉を調整中', Number(mouthControl.value) / 100);
   });
   blinkToggle.addEventListener('click', () => {
-    demoToken += 1;
+    cancelDemo();
     api.setAutoBlink(!autoBlinkEnabled);
     api.setLabel(
       '自動まばたき',
@@ -2301,19 +2492,28 @@ function installEventListeners(): void {
   canvas.addEventListener('pointerup', (event) => endDrag(event, true));
   canvas.addEventListener('pointercancel', (event) => endDrag(event, false));
   canvas.addEventListener('lostpointercapture', (event) => endDrag(event, false));
+  pointerLook.addEventListener('change', () => {
+    if (pointerLook.checked) void livePublisher?.orderChanged();
+    else setLookTarget(null);
+  });
+  installPointerLook(canvas, setLookTarget, () => {
+    if (!activeRig || avatar?.runtimeKind !== 'extended' || !pointerLook.checked ||
+        workspaceMode !== 'motion' || cameraActive || dragState?.moved) return null;
+    return { rig: activeRig, scale: viewScale, offsetX: viewOffsetX, offsetY: viewOffsetY };
+  });
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
     setViewScale(viewScale * Math.exp(-event.deltaY * 0.001), canvasPoint(event.clientX, event.clientY));
     api.setLabel('表示操作', `倍率 ${Math.round(viewScale * 100)}%`, viewScale / 2);
   }, { passive: false });
   for (const button of modeButtons) button.addEventListener('click', () => {
-    demoToken += 1;
+    cancelDemo();
     selectMode((button.dataset.mode ?? 'static') as QaMode);
   });
   for (const button of presetButtons) button.addEventListener('click', () => {
     const preset = button.dataset.motionPreset as Exclude<MotionPreset, 'custom'>;
     if (!MOTION_PRESETS[preset]) return;
-    demoToken += 1;
+    cancelDemo();
     applyMotionTuning(MOTION_PRESETS[preset], preset);
     api.setLabel(
       `${PRESET_LABELS[preset]}モーション`,
@@ -2323,23 +2523,23 @@ function installEventListeners(): void {
   });
   for (const id of tuningInputIds) {
     tuningInputs[id]!.addEventListener('input', () => {
-      demoToken += 1;
+      cancelDemo();
       const key = tuningKeys[id];
-      applyMotionTuning({ [key]: Number(tuningInputs[id]!.value) / 100 });
+      applyMotionTuning({ ...motionTuning, [key]: Number(tuningInputs[id]!.value) / 100 });
       api.setLabel(
         'モーションを微調整',
-        `${tuningOutputs[id]!.closest('.tuning-item')?.querySelector('span span')?.textContent ?? 'パラメータ'}を${tuningInputs[id]!.value}%に設定しました。`,
+        `${tuningInputs[id].labels?.[0]?.querySelector('span:not(.field-head)')?.textContent ?? '動きの強さ'}を${tuningInputs[id]!.value}%に設定しました。`,
         Number(tuningInputs[id]!.value) / Number(tuningInputs[id]!.max),
       );
     });
   }
   advancedReset.addEventListener('click', () => {
-    demoToken += 1;
+    cancelDemo();
     resetAdvancedProfileParameters();
   });
   demoStart.addEventListener('click', () => { void runDemo(); });
   demoStop.addEventListener('click', () => {
-    demoToken += 1;
+    cancelDemo();
     api.setState(1, 0); syncControls(); selectMode('static');
     api.setLabel('停止しました', '自由に操作できます。', 0);
   });

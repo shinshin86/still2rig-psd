@@ -42,3 +42,74 @@ may appear only in ignored runtime state or terminal output.
   their evidence to a job report.
 - The built-in `webui/` can add renderer-specific capture adapters without
   changing PSD assembly or exposing the rest of the job workspace.
+
+## Motion regions in a PSD
+
+To mark a free end on an existing drawing, place `motion-regions.json` in the
+job's `input/` directory before running `finalize` or `repair`. The builder
+embeds these coordinates in the PSD's XMP resource. The WebUI and the browser
+runtime read them from the PSD. Older PSDs use the existing part detection.
+
+```json
+{
+  "version": 1,
+  "canvas": [320, 480],
+  "regions": [{
+    "layer": "headwear",
+    "material": "chain",
+    "pivot": [230, 80],
+    "tip": [230, 125],
+    "outline": [[215, 72], [245, 72], [246, 140], [214, 140]],
+    "feather": 6
+  }]
+}
+```
+
+Use canvas pixels measured from the top left. The pivot is the fixed attachment
+and the tip is a point on the neutral drawing. Outline the movable paint and
+leave room beyond an exposed edge. The effect fades to zero inside the polygon
+boundary over `feather` pixels. Painted joints, hands and legs should lie
+outside the region. Adjacent panels blend across their shared fold. Leave
+transparent space around a free end so the painted edge can travel with it.
+Supported combinations are `chain` or `ribbon` on `headwear`, and `hem` on
+`topwear`, `bottomwear` or `skirt`. Headwear annotations replace automatic
+pendant detection on that layer.
+
+A skirt can use one region across the front and separate regions for its
+longer side panels. Turning the torso drives the fabric even if the waist
+barely moves sideways. On headwear, a charm attached to a moving ribbon can
+set `parent` to the ribbon's zero-based region index on the same layer. List
+the ribbon first. The charm swings from the displaced attachment. Each pass
+limits local stretching and compression where the mesh carries visible paint.
+
+For ruffles and stacked fabric, a `hem` region accepts a `folds` array. Each
+fold uses the same canvas coordinate system, outline and feather convention as
+a region. Trace `pivot` to `tip` along the painted crease, then place `lip` on
+the loose edge to one side. For example, a vertical crease from `[120, 260]`
+to `[120, 300]` with a lip at `[138, 300]` opens on the right. Keep the outline
+inside the visible fabric where another tier or a leg touches it. The crease
+follows its panel while the projected width and height of the lip respond to
+the turn. Shorter creases respond faster. Use optional `stiffness` from 0.4
+to 2.5 (default 1) to distinguish soft cloth from stiff trim of the same
+length. The PSD can carry up to 32 folds. Folds share the painted surface and
+draw order of their panel. Revealing cloth hidden behind an overlap requires
+separately drawn backing.
+
+A `hem` can also carry `bows`. For each bow, mark its `knot` in canvas
+coordinates and a fixed `radius` in pixels that covers the knot or brooch.
+List the visible `pieces` with a `kind` of `loop` or `tail`, an outer `tip`,
+an `outline` and a `feather`. The renderer first poses the fabric under the
+bow. The two loops rock around the knot when the wearer turns, while the free
+tails bend and settle according to their length. The accessory control
+adjusts the bow's own movement independently of the supporting skirt.
+
+When the ownership split puts an exposed accessory across multiple layers,
+`split-rig-layers` accepts a canvas-sized binary grayscale
+`input/headwear-mask.png`. White transfers the visible drawing into headwear.
+Previously hidden paint behind opaque artwork remains available when the
+accessory moves. Check the exposed area where the source has no backing.
+If the registered input was made by compositing a transparent original on white,
+`input/exterior-rgba.png` can supply original edge coverage. It must reproduce
+the registered white image exactly. These two optional inputs are recorded by
+hash in the ownership report. Rerun `split-rig-layers` before rebuilding the PSD
+after changing either file.

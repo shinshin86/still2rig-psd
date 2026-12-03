@@ -56,7 +56,7 @@ Usage:
     [--protected-band 8] [--alignment-radius 24] [--max-alignment-shift 12] [--max-alignment-scale 0.03]
     [--artwork-threshold 8] [--minimum-component-pixels 4]
     [--protected-check strict|seam] [--review-note TEXT] [--read-only [--request-dir DIR] [--preview-dir DIR]]
-  still2rig-psd motion-qa JOB [--negative-fixture]
+  still2rig-psd motion-qa JOB [--negative-fixture] [--detail-motion] [--conversation-motion]
   still2rig-psd status [JOB] [--json]
   still2rig-psd self-test
 
@@ -248,7 +248,15 @@ function inspectArtifacts({ root, options, layerDir, reportsRoot }) {
     const conserved = manifest.split?.['split-rig-layers'];
     if (conserved && path.resolve(PROJECT_ROOT,conserved.layers) === directory) {
       const report = readJson(path.resolve(PROJECT_ROOT,conserved.report));
-      if (!report.staticConservation?.pass || report.sourceSha256 !== manifest.input.sha256 ||
+      const sourceMasks = {
+        'headwear-mask.png': report.headwearMaskSha256,
+        'exterior-rgba.png': report.staticConservation?.exposedEdges?.sourceSha256,
+      };
+      const changedInput = Object.entries(sourceMasks).some(([file, hash]) => {
+        const input = path.join(root, 'input', file);
+        return (fs.existsSync(input) ? sha256File(input) : undefined) !== hash;
+      });
+      if (changedInput || !report.staticConservation?.pass || report.sourceSha256 !== manifest.input.sha256 ||
           Object.entries(report.outputLayers || {}).some(([name,hash]) =>
             !fs.existsSync(path.join(directory,`${name}.png`)) || sha256File(path.join(directory,`${name}.png`)) !== hash) ||
           !Object.keys(report.outputLayers || {}).length) {
@@ -283,7 +291,9 @@ function inspectArtifacts({ root, options, layerDir, reportsRoot }) {
 function assembleArtifacts({ jobId, root, options, outputPsd, layerDir, reportsRoot }) {
   const { inspectionReport, contactSheet } = inspectArtifacts({ root, options, layerDir, reportsRoot });
   const buildReportFile = path.join(reportsRoot, 'psd-build.json');
+  const regionFile = path.join(root, 'input', 'motion-regions.json');
   const build = buildPsd({
+    motionRegions: fs.existsSync(regionFile) ? readJson(regionFile) : undefined,
     layerDir,
     output: outputPsd,
     reportFile: buildReportFile,
@@ -771,12 +781,19 @@ function motionQa(jobId, options) {
   if (!manifest.result?.psd) throw new Error('Finalize the job before running motion QA.');
   const psdFile = path.resolve(PROJECT_ROOT, manifest.result.psd);
   const negative = Boolean(options['negative-fixture']);
-  const outDir = path.join(root, 'reports', negative ? 'motion-qa-negative' : 'motion-qa');
-  const renderPsd = negative ? shiftedMouthFixture(psdFile, path.join(root, 'reports', 'motion-qa-negative-fixture.psd')) : psdFile;
+  const detail = Boolean(options['detail-motion']);
+  const conversation = Boolean(options['conversation-motion']);
+  const reportName = 'motion-qa' + (detail ? '-detail' : '') + (conversation ? '-conversation' : '');
+  const resultKey = detail && conversation ? 'detailConversationMotionQa'
+    : conversation ? 'conversationMotionQa' : detail ? 'detailMotionQa' : 'motionQa';
+  const outDir = path.join(root, 'reports', negative ? reportName + '-negative' : reportName);
+  const renderPsd = negative ? shiftedMouthFixture(psdFile, path.join(root, 'reports', reportName + '-negative-fixture.psd')) : psdFile;
   const result = spawnSync(process.execPath, [
     path.join(PROJECT_ROOT, 'webui', 'scripts', 'run-motion-qa.mjs'),
     '--psd', renderPsd,
     '--reference-psd', psdFile,
+    ...(detail ? ['--detail-motion', 'on'] : []),
+    ...(conversation ? ['--conversation-motion', 'on'] : []),
     '--out', outDir,
   ], { cwd: path.join(PROJECT_ROOT, 'webui'), encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
   if (negative) fs.rmSync(renderPsd, { force: true });
@@ -792,7 +809,7 @@ function motionQa(jobId, options) {
     updatedAt: new Date().toISOString(),
     result: {
       ...job.result,
-      motionQa: {
+      [resultKey]: {
         pass: report.pass,
         psdSha256: sha256File(psdFile),
         report: relativeProjectPath(reportFile),

@@ -1,8 +1,8 @@
 import { FaceCamera, type CameraState } from './camera';
-import type { TrackingInput } from './pose.mjs';
+import type { CameraInput } from './pose.mjs';
 
 export function installCameraControls(callbacks: {
-  input: (input: TrackingInput | null, weight: number) => void;
+  input: (input: CameraInput | null, weight: number) => void;
   active: (active: boolean) => void;
 }) {
   const element = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;

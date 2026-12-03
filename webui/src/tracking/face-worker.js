@@ -46,7 +46,7 @@ self.onmessage = async ({ data }) => {
       result = detector.detectForVideo(data.frame, data.timestamp);
     }
     consecutiveFailures = 0;
-    self.postMessage({ type: 'result',
+    self.postMessage({ type: 'result', timestamp: data.timestamp,
       matrix: result.facialTransformationMatrixes[0]?.data,
       categories: result.faceBlendshapes[0]?.categories ?? [],
     });

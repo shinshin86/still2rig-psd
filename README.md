@@ -171,6 +171,12 @@ Open the printed local URL. The WebUI lists generated PSDs from
 `.still2rig-psd/jobs/*/output/`, selects the newest result, and also accepts a
 local PSD through file selection or drag-and-drop. For a generated PSD,
 **Open save location** opens its output folder in the operating system's file manager.
+
+New PSDs open with **Still2Rig PSD Runtime**. You can switch to the original
+Anime2.5D motion in the preview or use the [standalone browser package](runtime/README.md). To display the avatar on your own site, build the static
+player with `npm run preview:build` and place the PSD alongside `embed.html`.
+See the [iframe example and deployment instructions](webui/README.md).
+
 Before any PSD is open, **画像から新しくPSDを作る** copies a conversion request
 for Codex or Claude Code; paste it into the agent and add the image file's
 location on the last line. The preview remembers which agent you chose.

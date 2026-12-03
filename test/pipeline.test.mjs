@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, test } from 'node:test';
+import { readPsd } from 'ag-psd';
+import { readMotionRegions } from '../src/motionRegions.mjs';
 import { buildPsd } from '../src/psd.mjs';
 import { prepareJob } from '../src/job.mjs';
 import { runQa } from '../src/qa.mjs';
@@ -60,6 +62,22 @@ test('rejects the 24px shifted mouth negative fixture', () => {
   assert.equal(result.qa.structuralPass, true);
   assert.equal(result.qa.registration.checks.mouthWithinTolerance, false);
   assert.equal(result.qa.productionReady, false);
+});
+
+test('exports drawn legwear and shoes behind clothing and omits absent or transparent parts', () => {
+  const root = tempRoot('lower-body');
+  const layers = fixture(root);
+  fs.copyFileSync(path.join(layers, 'face.png'), path.join(layers, 'bottomwear.png'));
+  const withoutLegs = buildAndQa(root, layers);
+  fs.copyFileSync(path.join(layers, 'nose.png'), path.join(layers, 'footwear.png'));
+  assert.deepEqual(buildAndQa(root, layers).build.layerOrder, withoutLegs.build.layerOrder);
+  fs.copyFileSync(path.join(layers, 'topwear.png'), path.join(layers, 'legwear.png'));
+  fs.copyFileSync(path.join(layers, 'irides.png'), path.join(layers, 'footwear.png'));
+  const complete = buildAndQa(root, layers);
+  const lowerBody = ['legwear', 'footwear', 'bottomwear', 'topwear'];
+  assert.deepEqual(complete.qa.layerOrder.filter(name => lowerBody.includes(name)), lowerBody);
+  assert.equal(complete.qa.checks.lowerBodyOrder, true);
+  assert.equal(complete.qa.productionReady, true);
 });
 
 test('closed-eye registration follows the eye outline instead of inward-looking irises', () => {
@@ -133,6 +151,8 @@ test('keeps derived preview expressions out of production readiness', () => {
 test('runs prepare, verified import, and finalize through the public CLI', () => {
   const fixtureRoot = tempRoot('e2e-fixture');
   const layerDir = fixture(fixtureRoot);
+  fs.copyFileSync(path.join(layerDir, 'topwear.png'), path.join(layerDir, 'legwear.png'));
+  fs.copyFileSync(path.join(layerDir, 'irides.png'), path.join(layerDir, 'footwear.png'));
   const jobId = `e2e-${process.pid}-${Date.now()}`;
   const source = path.join(layerDir, 'face.png');
   const manifest = prepareJob(source, jobId);
@@ -168,6 +188,7 @@ test('runs prepare, verified import, and finalize through the public CLI', () =>
   const job = JSON.parse(fs.readFileSync(path.join(jobDir, 'job.json'), 'utf8'));
   const finalizedQa = JSON.parse(fs.readFileSync(path.join(PROJECT_ROOT, job.result.qaReport), 'utf8'));
   assert.equal(job.state, 'production-structure-ready', JSON.stringify(finalizedQa, null, 2));
+  assert.deepEqual(finalizedQa.layerOrder.filter(name => ['legwear', 'footwear'].includes(name)), ['legwear', 'footwear']);
   assert.equal(job.result.productionReady, true);
   assert.ok(fs.existsSync(path.join(PROJECT_ROOT, job.result.psd)));
   const inspection = JSON.parse(fs.readFileSync(path.join(jobDir, 'reports', 'layer-inspection.json'), 'utf8'));
@@ -187,4 +208,41 @@ test('runs prepare, verified import, and finalize through the public CLI', () =>
   assert.equal(repairedJob.result.repairs.length, 1);
   assert.ok(fs.existsSync(path.join(PROJECT_ROOT, repairedJob.result.repairs[0].before.psd)));
   assert.ok(fs.existsSync(path.join(PROJECT_ROOT, repairedJob.result.psd)));
+});
+
+test('carries authored motion regions inside the PSD and rejects a different canvas', () => {
+  const root = tempRoot('motion-regions');
+  const layerDir = fixture(root);
+  const output = path.join(root, 'model.psd');
+  const region = {
+    layer: 'topwear', material: 'hem', pivot: [30, 60], tip: [32, 88], feather: 5,
+    outline: [[20, 57], [42, 57], [43, 94], [18, 94]],
+  };
+  const fold = { pivot: [30, 70], tip: [30, 84], lip: [37, 84], outline: region.outline, feather: 3, stiffness: .8 };
+  const tail = { kind: 'tail', tip: [32, 85], outline: region.outline, feather: 3 };
+  const bow = { knot: [30, 65], radius: 3, pieces: [tail] };
+  const attached = { ...region, pivot: [32, 82], tip: [32, 93], parent: 0, folds: [fold], bows: [bow] };
+  const options = { layerDir, output, reportFile: path.join(root, 'build.json'),
+    motionRegions: { version: 1, canvas: [96, 96], regions: [region, attached] } };
+  buildPsd(options);
+  const psd = readPsd(fs.readFileSync(output), { skipLayerImageData: true, skipCompositeImageData: true });
+  const xmp = psd.imageResources.xmpMetadata;
+  assert.deepEqual(readMotionRegions(xmp, 96, 96, ['topwear']), [region, attached]);
+  assert.deepEqual(readMotionRegions(xmp, 48, 48, ['topwear']), []);
+  assert.deepEqual(readMotionRegions(xmp, 96, 96, []), []);
+  assert.deepEqual(readMotionRegions(undefined, 96, 96, ['topwear']), []);
+  options.motionRegions.regions = [{ ...region, bows: [{ ...bow, pieces: [{ ...tail, tip: [32, 65] }] }] }];
+  assert.throws(() => buildPsd(options), /beyond its knot/);
+  options.motionRegions.regions = [{ ...region, bows: [{ ...bow, pieces: Array(33).fill(tail) }] }];
+  assert.throws(() => buildPsd(options), /32 pieces/);
+  options.motionRegions.regions = [{ ...region, folds: [{ ...fold, lip: fold.tip }] }];
+  assert.throws(() => buildPsd(options), /lip/);
+  options.motionRegions.regions = [{ ...region, folds: [{ ...fold, stiffness: 0 }] }];
+  assert.throws(() => buildPsd(options), /stiffness/);
+  options.motionRegions.regions = [{ ...region, folds: Array(33).fill(fold) }];
+  assert.throws(() => buildPsd(options), /32/);
+  options.motionRegions.regions = [attached, region];
+  assert.throws(() => buildPsd(options), /parent/);
+  options.motionRegions.canvas[0] = 48;
+  assert.throws(() => buildPsd(options), /canvas/);
 });

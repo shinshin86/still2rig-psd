@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { readPsd } from 'ag-psd';
 import { chromium } from 'playwright';
 import { mapFace } from '../src/tracking/pose.mjs';
+import { runDetailMotionQa } from './detail-motion-qa.mjs';
 import { runVoiceQa } from './voice-qa.mjs';
 import { runLiveQa } from './live-qa.mjs';
 import { runExpressionQa } from './expression-qa.mjs';
@@ -58,7 +59,7 @@ await fs.writeFile(path.join(fixtureJobRoot, 'job.json'), `${JSON.stringify({
 const expressionJobId = 'qa-expression-preview';
 const expressionJobRoot = path.join(jobsRoot, expressionJobId);
 const expressionFile = path.join(expressionJobRoot, 'output', `${expressionJobId}.psd`);
-await runNode(path.join(webuiRoot, 'scripts', 'generate-fixture.mjs'), [expressionFile, '--expressions', '--exposed-eyes']);
+await runNode(path.join(webuiRoot, 'scripts', 'generate-fixture.mjs'), [expressionFile, '--expressions', '--exposed-eyes', '--preset-eyes', '--conversation-mouths']);
 const expressionBaseline = path.join(outputRoot, 'expression-baseline.psd');
 await runNode(path.join(webuiRoot, 'scripts', 'generate-fixture.mjs'), [expressionBaseline, '--exposed-eyes']);
 const expressionWithoutClose = path.join(outputRoot, 'expression-without-close.psd');
@@ -127,7 +128,7 @@ async function clickCanvasModelPoint(page, modelX, modelY) {
 }
 
 let browser;
-try {
+async function checkPreview() {
   await waitForServer();
   const libraryResponse = await fetch(`${baseUrl}/api/generated-psds`);
   const libraryPayload = await libraryResponse.json();
@@ -159,6 +160,17 @@ try {
     headless: true,
     args: ['--use-angle=metal', '--enable-webgl', '--ignore-gpu-blocklist', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
   });
+  const detailFixture = path.join(qaRoot, 'detail-parts.psd');
+  await runNode(path.join(webuiRoot, 'scripts', 'generate-fixture.mjs'), [detailFixture, '--dangling-parts', '--conversation-mouths']);
+  const noHairFixture = path.join(qaRoot, 'no-hair-parts.psd');
+  await runNode(path.join(webuiRoot, 'scripts', 'generate-fixture.mjs'), [noHairFixture, '--without-hair']);
+  const detail = await runDetailMotionQa({ browser, baseUrl, fixture: detailFixture, otherFixture: fixtureFile, noHairFixture });
+  if (process.argv.includes('--detail-motion')) {
+    await fs.writeFile(path.join(qaRoot, 'detail-motion.json'), JSON.stringify(detail, null, 2));
+    console.log(JSON.stringify(detail, null, 2));
+    if (!Object.values(detail).every(Boolean)) process.exitCode = 1;
+    return;
+  }
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const consoleErrors = [];
   page.on('console', (message) => {
@@ -227,13 +239,8 @@ try {
     expressionRequestBodyHidden: document.querySelector('#expression-request-body')?.hidden,
     emptyStateOpacity: getComputedStyle(document.querySelector('.empty-state')).opacity,
   }));
-  const selectedGeneratedProductionReady = await page.evaluate(async (id) => {
-    const response = await fetch('/api/generated-psds', { cache: 'no-store' });
-    const body = await response.json();
-    return body.items.find((item) => item.id === id)?.productionReady ?? null;
-  }, generatedId);
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.evaluate(() => { document.querySelector('#expression-request-control').open = true; });
+  await page.click('#expression-request-control > summary');
   const copyExpressionRequest = async (recipient) => {
     await page.click(`[data-recipient="${recipient}"]`);
     await page.click('#expression-request-copy');
@@ -248,14 +255,20 @@ try {
   const claudeExpressionRequest = await copyExpressionRequest('claude');
   const codexExpressionRequest = await copyExpressionRequest('codex');
   const expressionRequestMessage = codexExpressionRequest.message;
-  const choice = value => page.locator(`[data-expression-choice="${value}"]`);
-  await choice('eye_close,mouth_open').uncheck();
+  await page.click('#expression-choices-control > summary');
+  const choice = group => page.locator(`[data-expression-choice="${group}"]`);
+  const defaultGroups = await page.locator('[data-expression-choice]:checked').evaluateAll(
+    inputs => inputs.map(input => input.dataset.expressionChoice),
+  );
+  for (const group of defaultGroups) await choice(group).uncheck();
   const emptyExpressionSelectionDisabled = await page.locator('#expression-request-copy').isDisabled();
-  await choice('eye_smile').check(); await choice('blush').check();
+  await choice('joy').check();
   const additionalCodexRequest = await copyExpressionRequest('codex');
   const additionalClaudeRequest = await copyExpressionRequest('claude');
   await page.locator('#expression-request-control').screenshot({ path: path.join(qaRoot, 'additional-expression-choices-desktop.png') });
-  await choice('eye_smile').uncheck(); await choice('blush').uncheck(); await choice('eye_close,mouth_open').check();
+  await choice('joy').uncheck();
+  for (const group of defaultGroups) await choice(group).check();
+  await page.click('#expression-choices-control > summary');
   await page.click('[data-recipient="codex"]');
   await page.waitForFunction(() =>
     document.body.dataset.avatarReady === 'true' &&
@@ -745,7 +758,9 @@ try {
   await page.locator('#advanced-parameters').evaluate((details) => { details.open = true; });
   await page.locator('[data-parameter-group="face"]').evaluate((details) => { details.open = true; });
   const advancedInitial = await page.evaluate(() => ({
-    itemCount: document.querySelectorAll('.advanced-item').length,
+    keys: [...document.querySelectorAll('.advanced-item input[type="range"]')].map(input => input.id.slice('parameter-'.length)).sort(),
+    profileKeys: Object.keys(window.rigQa.getProfileParameters()).filter(key =>
+      !['conversationMotion', 'detailMotion', 'expressionMouthOpen', 'eyeOpenL', 'eyeOpenR', 'mouthOpen'].includes(key)).sort(),
     groupCount: document.querySelectorAll('.parameter-group').length,
     angleZ: window.rigQa.getProfileParameters().angleZ,
     physAmp: window.rigQa.getProfileParameters().physAmp,
@@ -1142,24 +1157,41 @@ try {
   const trackingZeroDifference = await compareTrackingPixels();
   const cameraSensitivity = await cameraPage.locator('#camera-sensitivity').evaluate(input => ({ value: Number(input.value), max: Number(input.max) }));
   const faceInput = (pitch, shapes = {}) => mapFace({ yaw: 0, pitch, roll: 0, shapes }, null, { mirror: true, sensitivity: 1.5, smoothing: 0 });
-  const measureIris = () => cameraPage.evaluate(() => {
+  const measureIris = (faceOnly = false) => cameraPage.evaluate(faceOnly => {
     const canvas = document.querySelector('#rig-canvas');
-    const gl = canvas.getContext('webgl');
-    const pixels = new Uint8Array(canvas.width * canvas.height * 4);
-    gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    const { width, height } = canvas;
+    const face = faceOnly ? window.rigQa.getFaceInspectionFrame() : null;
+    if (faceOnly && !face) throw new Error('Face inspection frame unavailable');
+    const pixels = face?.data ?? new Uint8Array(width * height * 4);
+    if (!face) {
+      const gl = canvas.getContext('webgl');
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    }
+    const areas = [0, 0];
     let count = 0, sumY = 0;
-    for (let y = 0; y < canvas.height; y++) for (let x = 0; x < canvas.width; x++) {
-      const i = (y * canvas.width + x) * 4;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
       if (pixels[i+1] > pixels[i] + 20 && pixels[i+2] > pixels[i] + 20 && pixels[i+1] > 80 && pixels[i] < 130) {
-        count++; sumY += canvas.height - 1 - y;
+        areas[x < width / 2 ? 0 : 1]++;
+        count++; sumY += face ? y : height - 1 - y;
       }
     }
-    return { count, y: count ? sumY / count : null };
-  });
+    return { count, y: count ? sumY / count : null, areas };
+  }, faceOnly);
   await cameraPage.evaluate(input => window.rigQa.setTrackingInput(input, 1), trackingNeutral);
   await cameraPage.waitForTimeout(400);
   const directionNeutral = await measureIris();
   await cameraPage.locator('#rig-canvas').screenshot({ path: path.join(qaRoot, 'camera-direction-neutral.png') });
+  // The fixture has two matching irises. Read the face pass so hair crossing
+  // an eye cannot be mistaken for a change in the shape of the drawing.
+  await cameraPage.evaluate(() => window.rigQa.setFaceInspectionCapture(true));
+  const turnIrisAreas = [];
+  for (const yaw of [0, -1, 1]) {
+    await cameraPage.evaluate(input => window.rigQa.setTrackingInput(input, 1), { ...trackingNeutral, angleX: yaw });
+    await cameraPage.waitForTimeout(400);
+    turnIrisAreas.push((await measureIris(true)).areas);
+  }
+  await cameraPage.evaluate(() => window.rigQa.setFaceInspectionCapture(false));
   const trackingDirections = {};
   for (const [name, input] of Object.entries({
     'head-up': faceInput(-18), 'head-down': faceInput(18),
@@ -1190,6 +1222,8 @@ try {
   let cancelledStart;
   let fakeCamera = { skipped: !modelStatus.ready, reason: modelStatus.ready ? null : 'Place the verified model locally with the face-model CLI before running camera inference QA.' };
   if (modelStatus.ready) {
+    const disabledBeforeCamera = await cameraPage.locator('#advanced-parameters input[type="range"]:disabled')
+      .evaluateAll(inputs => inputs.map(input => input.id.slice('parameter-'.length)));
     await cameraPage.evaluate(() => { window.__originalGetUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); });
     for (const [error, expected] of [['NotAllowedError', 'denied'], ['NotFoundError', 'unavailable']]) {
       await cameraPage.evaluate(name => {
@@ -1213,6 +1247,30 @@ try {
     await cameraPage.waitForFunction(() => window.__cancelledCameraStream?.getTracks().every(track => track.readyState === 'ended'));
     cancelledStart = await cameraPage.evaluate(() => window.rigQa.getCameraState());
     await cameraPage.evaluate(() => { navigator.mediaDevices.getUserMedia = window.__originalGetUserMedia; });
+    // Observe the first inference result through the preview's input boundary.
+    // A pose left waiting for the next clock tick misses this delivery.
+    await cameraPage.evaluate(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (...args) {
+        if (args[0]?.type === 'frame') {
+          Worker.prototype.postMessage = post;
+          const handle = this.onmessage;
+          this.onmessage = function (event) {
+            if (event.data.type !== 'result') return handle.call(this, event);
+            this.onmessage = handle;
+            const publish = window.rigQa.setTrackingInput;
+            window.__cameraResultDelivered = false;
+            window.rigQa.setTrackingInput = (input, weight) => {
+              window.__cameraResultDelivered = true;
+              publish(input, weight);
+            };
+            try { handle.call(this, event); }
+            finally { window.rigQa.setTrackingInput = publish; }
+          };
+        }
+        return post.apply(this, args);
+      };
+    });
     await cameraPage.click('#camera-start');
     await cameraPage.waitForFunction(() => ['missing', 'tracking', 'model-error', 'camera-error', 'denied', 'unavailable'].includes(window.rigQa.getCameraState().state), null, { timeout: 45000 });
     const running = await cameraPage.evaluate(() => ({
@@ -1226,6 +1284,7 @@ try {
       advancedEditable: [...document.querySelectorAll('#advanced-parameters input[type="range"]')]
         .filter(input => !input.disabled).map(input => input.id.replace('parameter-', '')),
     }));
+    running.disabledBeforeCamera = disabledBeforeCamera;
     await cameraPage.locator('#camera-controls').screenshot({ path: path.join(qaRoot, 'camera-running.png') });
     await cameraPage.evaluate(() => { window.__cameraCanvas = document.querySelector('#rig-canvas'); });
     await cameraPage.click('#motion-tab');
@@ -1249,6 +1308,7 @@ try {
       await cameraPage.locator(`#parameter-${name}-number`).press('Tab');
     }
     running.adjustedParameters = await cameraPage.evaluate(() => window.rigQa.getProfileParameters());
+    running.resultDelivered = await cameraPage.evaluate(() => window.__cameraResultDelivered);
     for (const group of ['eyes', 'mouth', 'physics']) {
       await cameraPage.locator(`[data-parameter-group="${group}"]`).screenshot({ path: path.join(qaRoot, `camera-editable-${group}.png`) });
     }
@@ -1272,9 +1332,23 @@ try {
       sameCanvas: window.__cameraCanvas === document.querySelector('#rig-canvas'),
     }));
     await cameraPage.click('#camera-tab');
+    // Stop immediately after transfer, before the worker can acknowledge the frame.
+    await cameraPage.evaluate(() => {
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (...args) {
+        const result = post.apply(this, args);
+        if (args[0]?.type === 'frame') {
+          Worker.prototype.postMessage = post;
+          this.addEventListener('message', ({ data }) => {
+            if (data.type === 'consumed') window.__closedLastCameraFrame = true;
+          });
+          queueMicrotask(() => window.dispatchEvent(new Event('pagehide')));
+        }
+        return result;
+      };
+    });
     await cameraPage.click('#camera-start');
-    await cameraPage.waitForFunction(() => window.rigQa.getCameraState().state !== 'starting');
-    await cameraPage.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    await cameraPage.waitForFunction(() => window.__closedLastCameraFrame, null, { timeout: 45000 });
     const pagehide = await cameraPage.evaluate(() => window.rigQa.getCameraState());
     fakeCamera = { skipped: false, running, stopped, tabMotion, tabLayers, pagehide };
   } else console.log('SKIP camera inference: verified local model is not available.');
@@ -1333,18 +1407,23 @@ try {
     server = startServer(); await waitForServer();
   } });
   const checks = {
+    ...detail,
     ...live.checks,
     ...expressions.checks,
     ...voice.checks,
     cameraDeviceSharesSelectStyle: cameraDeviceStyle.matches && cameraDeviceStyle.height >= 44,
     cameraSensitivityStartsStronger: cameraSensitivity.value === 1.5 && cameraSensitivity.max === 3,
+    cameraDeliversPoseOnInference: fakeCamera.skipped || fakeCamera.running.resultDelivered === true,
+    horizontalTurnsPreserveIrisProportions: turnIrisAreas.every(([left, right]) => left > 0 && right > 0 &&
+      Math.abs((left / right) / (turnIrisAreas[0][0] / turnIrisAreas[0][1]) - 1) < .10),
     trackingVerticalDirectionsMatchCanvas: directionNeutral.count > 0 &&
       Object.values(trackingDirections).every(value => value.count > 0) &&
       trackingDirections['head-up'].y < directionNeutral.y && trackingDirections['head-down'].y > directionNeutral.y &&
       trackingDirections['gaze-up'].y < directionNeutral.y && trackingDirections['gaze-down'].y > directionNeutral.y,
     cameraOnlyDisablesTrackedControls: fakeCamera.skipped || (
-      ['angleX', 'angleY', 'angleZ', 'body', 'eyeX', 'eyeY', 'eyeSmile', 'eyeSmileL', 'eyeSmileR', 'blush', 'tears', 'sweat', 'angerMark', 'mouthLaugh', 'mouthRound'].every(name => fakeCamera.running.advancedDisabled.includes(name)) &&
-      fakeCamera.running.advancedDisabled.length === 15 &&
+      JSON.stringify(fakeCamera.running.advancedDisabled.filter(name => !fakeCamera.running.disabledBeforeCamera.includes(name)).sort()) ===
+        JSON.stringify(['angleX', 'angleY', 'angleZ', 'body', 'eyeX', 'eyeY']) &&
+      fakeCamera.running.disabledBeforeCamera.every(name => fakeCamera.running.advancedDisabled.includes(name)) &&
       ['physAmp', 'soft', 'bust', 'eyeCY', 'eyeScaleL', 'mouthCY', 'mouthScale', 'brow', 'mouthForm', 'upperLid', 'eyeWide', 'eyeNarrow'].every(name => fakeCamera.running.advancedEditable.includes(name)) &&
       fakeCamera.running.adjustedParameters.physAmp === 1.5 && fakeCamera.running.adjustedParameters.eyeCY === 0.2 &&
       fakeCamera.running.adjustedParameters.mouthScale === 1.1 && fakeCamera.running.adjustedParameters.bust === 2),
@@ -1387,12 +1466,12 @@ try {
       codexStartRequest.expressionClaudePressed === 'false',
     additionalExpressionSelection:
       emptyExpressionSelectionDisabled &&
-      additionalCodexRequest.message.includes('--only eye_smile,blush') &&
-      additionalCodexRequest.message.includes('笑い目・頬の赤らみ') &&
-      additionalCodexRequest.message.includes('results/eye_smile.png と blush.png') &&
+      additionalCodexRequest.message.includes(`expression-requests ${fixtureJobId} --only eye_smile,blush,mouth_laugh `) &&
+      additionalCodexRequest.message.includes('足りない絵を作る表情: 笑顔。') &&
+      ['eye_smile', 'blush', 'mouth_laugh'].every(name => additionalCodexRequest.message.includes(`results/${name}.png`)) &&
       additionalCodexRequest.message.includes('同意済み') &&
-      additionalClaudeRequest.message.includes('--only eye_smile,blush') &&
-      additionalClaudeRequest.message.includes('そこで止まって') &&
+      additionalClaudeRequest.message.includes(`expression-requests ${fixtureJobId} --only eye_smile,blush,mouth_laugh `) &&
+      additionalClaudeRequest.message.includes('画像を用意する必要がある場合だけ待ち') &&
       !additionalClaudeRequest.message.includes('同意済み'),
     expressionRequestCopiesCurrentSavedPsd:
       waitingState.expressionRequestHidden === true &&
@@ -1408,12 +1487,12 @@ try {
       codexExpressionRequest.codexStepsHidden === false &&
       codexExpressionRequest.claudeStepsHidden === true &&
       selectedGeneratedState.expressionRequestBodyHidden === false &&
-      selectedGeneratedState.expressionRequestOpen === (selectedGeneratedProductionReady !== true) &&
+      selectedGeneratedState.expressionRequestOpen === false &&
       mobileExpressionRequestFits === true,
     expressionRequestClaudeStopsBeforeGeneration:
       claudeExpressionRequest.message.includes(`expression-requests ${fixtureJobId}`) &&
       claudeExpressionRequest.message.includes('画像を生成できません') &&
-      claudeExpressionRequest.message.includes('そこで止まって') &&
+      claudeExpressionRequest.message.includes('画像を用意する必要がある場合だけ待ち') &&
       !claudeExpressionRequest.message.includes('同意済み') &&
       !claudeExpressionRequest.message.includes('$still2rig-psd') &&
       !claudeExpressionRequest.message.includes(repositoryRoot) &&
@@ -1611,8 +1690,8 @@ try {
       blinkReopened.left > 0.9 &&
       blinkReopened.right > 0.9,
     advancedParametersExposeInternalDefaults:
-      advancedInitial.itemCount === 50 &&
-      advancedInitial.groupCount === 4 &&
+      JSON.stringify(advancedInitial.keys) === JSON.stringify(advancedInitial.profileKeys) &&
+      advancedInitial.groupCount === 7 &&
       advancedInitial.angleZ === 0 &&
       advancedInitial.physAmp === 2 &&
       advancedInitial.fhSoft === 0.4 &&
@@ -1698,7 +1777,7 @@ try {
   const report = {
     live,
     voice,
-    camera: { cameraDeviceStyle, cameraSensitivity, directionNeutral, trackingDirections, cameraInitiallyLoadedMessage, cameraLoadedMessage, cameraTabsLayout, cameraTabBeforeLoad, wrongModelAction, wrongFolderAction, prepareAction, preparedModelStatus, fakeCamera, cameraFailureStates, cancelledStart, trackingDifferences, trackingZeroDifference, trackingStoppedDifference, cameraMobile, cameraErrors, cameraDiagnostics, externalRequests },
+    camera: { cameraDeviceStyle, cameraSensitivity, directionNeutral, trackingDirections, turnIrisAreas, cameraInitiallyLoadedMessage, cameraLoadedMessage, cameraTabsLayout, cameraTabBeforeLoad, wrongModelAction, wrongFolderAction, prepareAction, preparedModelStatus, fakeCamera, cameraFailureStates, cancelledStart, trackingDifferences, trackingZeroDifference, trackingStoppedDifference, cameraMobile, cameraErrors, cameraDiagnostics, externalRequests },
     pass: Object.values(checks).every(Boolean),
     checks,
     waitingState,
@@ -1762,6 +1841,10 @@ try {
   await fs.writeFile(path.join(qaRoot, 'report.json'), `${JSON.stringify(report, null, 2)}\n`);
   console.log(JSON.stringify(report, null, 2));
   if (!report.pass) process.exitCode = 1;
+}
+
+try {
+  await checkPreview();
 } finally {
   await browser?.close();
   server.kill('SIGTERM');

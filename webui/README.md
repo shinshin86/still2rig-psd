@@ -50,7 +50,7 @@ browsing. Symlinks in output directories are not served.
 - Static, hair-motion, and full-body-plus-hair motion modes
 - One-click automatic motion check near the top of the controls
 - Calm, standard, and active motion presets
-- Detailed intensity, idle, breathing, wind, hair amplitude, softness, and
+- Independent idle body sway, head turns and breathing, plus overall intensity, wind, hair amplitude, softness and
   drag-inertia multipliers
 - Expandable advanced parameters for 34 internal baseline values, grouped into
   pose/body, eyes/brows, mouth, and hair/physics controls; each value has a
@@ -77,6 +77,79 @@ proportion to their strength, including during blinking, and follow eye and
 head adjustments. Blush follows the head without feature deformation and only
 changes opacity. The stream page receives both settings. Selecting either
 part in **重なりを直す** reveals it without changing the motion settings.
+
+## Choose how a PSD moves
+
+In **動きを確認**, a new PSD opens with **Still2Rig PSD Runtime** selected under
+**動きの方式**. In **待機モーション**, select **全身を動かす** for continuous playback. Adjust body sway, head turns and breathing independently, then select **止める** to stop.
+Choose **従来版（アニメ2.5Dリグ）** to compare the original motion.
+The shoulders, upper garment, loose fabric and hair tips respond to breathing
+and changes in direction. Adjust the hair and fabric response time, how much
+fabric stays attached at the shoulder or waist, and each region's strength under detailed
+settings. Idle gaze is optional. Face turns use the original rig.
+Loose sleeves and jacket edges follow the torso, and a skirt trails the waist.
+For a cropped portrait, motion tapers near the edge of the picture.
+Use **このPSDの動きの設定を保存** to remember the selected mode and detail
+settings for the same PSD in this browser. The stream view follows the preview's
+selection.
+
+Under **細かい設定 → 重心**, shift the character's weight to either side.
+Arms follow the body in their drawn pose. A cropped bust uses a smaller weight shift.
+When the renderer detects two foot contacts, both feet stay planted as the body leans.
+The knee on the loaded side stays closer to its ankle, while the other knee moves inward.
+The PSD exporter accepts optional `legwear.png` and `footwear.png` artwork for separate leg and shoe layers.
+The automatic weight shift follows the idle rhythm or the camera's estimate of
+body lean. Set its strength to zero for a purely manual pose.
+
+The renderer recognizes separate `sleeve`, `skirt`, `earwear`, `hair ribbon`,
+`neckwear`, `neck ribbon`, and `necktie` layers when supplied in a PSD.
+If a `headwear` layer contains hanging ornaments, the accessory strength also
+controls their swing. The attachment setting at 0 uses the detected shape.
+At 0.5, the top half of each ornament follows the head and the lower half can
+swing. Both settings are available under **細かい設定**.
+Accessories painted onto another layer follow that layer. To check the enabled
+mode on a finalized PSD, run `npm run still2rig-psd -- motion-qa JOB --detail-motion`.
+Its report is saved under `reports/motion-qa-detail/`.
+
+The optional conversation control follows a glance with a head tilt and shoulder
+turn. A phrase onset adds a small nod when no tracked pitch is present. The
+left, center and right gaze buttons also work without a camera. Tracked lip
+width selects the existing rounded or smiling mouth artwork when available.
+Selecting an expression takes precedence. Silence from an active microphone
+allows the mouth to close during a smile. To check this mode with a local PSD,
+run `npm run still2rig-psd -- motion-qa JOB --conversation-motion`.
+
+## Embed a character on a website
+
+Run `npm run preview:build` from the repository root. Copy `embed.html`,
+`rigger.js`, and the `assets/` and `licenses/` directories from `webui/dist/` to one
+directory on your static site, for example `/characters/`. Place the layered
+PSD you want visitors to download in `/characters/models/avatar.psd`. The
+browser loads the PSD directly from your site.
+
+```html
+<iframe
+  src="/characters/embed.html?psd=models/avatar.psd"
+  title="Animated character"
+  width="360" height="480"
+  style="border: 0">
+</iframe>
+```
+
+The PSD URL is relative to `embed.html`, including when the host page is on
+another origin. Serve the player and PSD from the same origin. The player
+starts in extended mode with breathing, idle motion, automatic blinking, and
+hair and clothing motion where the PSD has the corresponding layers. In extended
+mode, move the pointer over the character or touch a spot in the image to turn
+the eyes and face toward it. Leaving the image or lifting your finger lets the
+character return to its idle pose. Append `&look=off` to disable this interaction.
+The background is transparent and the whole PSD fits inside the frame. For a tighter
+crop, append `&fit=cover` to the URL. To use the original motion, append
+`&runtime=original`. In HTML attributes, write the separator as `&amp;`.
+
+The extended player accepts `weightShift` (−1 to 1, positive towards the
+right of the screen) and `weightShiftFollow` (0 to 1). For example,
+`&weightShift=0.7&weightShiftFollow=0` holds a pose towards the right.
 
 ## Expected PSD structure
 
@@ -121,11 +194,10 @@ npm run preview
 生成済みPSDを選ぶと、「保存先を開く」からFinder、エクスプローラー、またはLinuxの
 ファイルマネージャーで保存フォルダを開けます。手元から読み込んだPSDは、ブラウザが
 元の保存場所を開示しないため対象外です。
-初期表示はアバターの周囲に余白を取った90%倍率です。自動まばたきは、静止・髪揺れ・
-全身＋髪の各モーションとは独立してON/OFFできます。
+初期表示はアバターの周囲に余白を取った90%倍率です。自動まばたきは、待機モーションの再生・停止とは独立してON/OFFできます。
 
-「動きの強さを細かく調整」では、7項目の強さを変更できます。さらに「細かい設定」を
-開くと、顔や体の向き、目・眉、口、髪・物理の計34項目を、スライダーと数値入力で
+「待機モーション」の「髪を揺らす」を押すと、再生しながら「髪の揺れ幅」を0〜200%で調整できます。バーの中央が標準の100%です。「髪の周期と余韻」を開くと、一往復にかかる秒数と、頭を止めた後に揺れが残る長さを個別に調整できます。この2項目は「このPSDの動きの設定を保存」で保存できます。体の揺れ、顔の向きの変化、呼吸も「待機モーション」で調整できます。「動きの強さを細かく調整」では髪に当たる風や柔らかさを変更できます。さらに「細かい設定」を
+開くと、顔や体の向き、目・眉、口、髪の揺れなどを、スライダーと数値入力で
 調整できます。「目・眉」の「笑い目」「頬の赤らみ」は0〜1で調整でき、最初の値は0です。
 対応する絵がPSDになければ操作できず、理由を表示します。これらの値は配信画面にも反映されます。
 「重なりを直す」で部分を選ぶと、その表情の絵を表示します。

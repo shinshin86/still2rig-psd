@@ -9,6 +9,7 @@ export const expressionRequestGroups = Object.freeze([
   {id:'surprised',label:'驚き',parts:['eyes_surprised','mouth_round']},
   {id:'flustered',label:'焦り',parts:['eyes_flustered','sweat']},
   {id:'unamused',label:'ジト目',parts:['eyes_half']},
+  {id:'speech',label:'表情に合わせた口パク',parts:['mouth_laugh','mouth_smile_close','mouth_frown','mouth_frown_open']},
   {id:'mark',label:'怒りマーク',parts:['anger_mark']},
 ]);
 export function expressionArtworkLabel(name) {

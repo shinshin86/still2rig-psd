@@ -12,7 +12,7 @@ FEATURES=['eyewhite','irides','eyelash','eyebrow','nose','facedetail','mouth']
 BODY=['topwear','neck','ears','face']
 
 
-def expand_layers(candidate,labels,reference,generated_face=None,generated_ears=None):
+def expand_layers(candidate,labels,reference,generated_face=None,generated_ears=None,headwear_mask=None):
     """Keep candidate paint; use existing feature masks and hidden eye/skin art."""
     base=candidate['base'];size=base.size
     if any(im.size!=size for im in [labels,*candidate.values(),*reference.values()]):
@@ -74,6 +74,28 @@ def expand_layers(candidate,labels,reference,generated_face=None,generated_ears=
                 neck.paste(filled,(0,0),target)
                 neck_overlap={'pixels':sum(v>0 for v in target.tobytes()),'radiusPx':radius}
     layers={name:layers[name] for name in ORDER if name in layers}
+    if headwear_mask is not None:
+        if headwear_mask.mode != 'L' or headwear_mask.size != size or any(headwear_mask.histogram()[1:255]):
+            raise ValueError('Headwear ownership requires a binary grayscale mask matching the canvas.')
+        if 'headwear' not in layers or list(layers).index('headwear') < list(layers).index('front hair'):
+            raise ValueError('Headwear ownership requires a headwear layer above the hair.')
+        # Reassign visible paint, retaining underpainting wherever an opaque
+        # drawing above it already hid it. Keep higher eyewear untouched.
+        target = layers['headwear']
+        visible = Image.new('RGBA', size)
+        below = []
+        for name, image in layers.items():
+            visible.alpha_composite(image)
+            if name == 'headwear':
+                break
+            below.append(image)
+        covered = target.getchannel('A').point(lambda a: 255 if a == 255 else 0)
+        take = ImageChops.subtract(headwear_mask, covered)
+        for image in reversed(below):
+            hidden = image.getchannel('A').point(lambda a: 255 if a == 255 else 0)
+            image.paste((0, 0, 0, 0), (0, 0, *size), ImageChops.subtract(take, covered))
+            covered = ImageChops.lighter(covered, hidden)
+        target.paste(visible, (0, 0), take)
     composite=Image.new('RGBA',size)
     for im in layers.values():composite.alpha_composite(im)
     expected=Image.new('RGBA',size)
@@ -84,6 +106,44 @@ def expand_layers(candidate,labels,reference,generated_face=None,generated_ears=
     check['hiddenNeckOverlap']=neck_overlap
     if not check['pass']:raise ValueError('Standard layer expansion changed the candidate composite.')
     return layers,composite,owner_image,check
+
+
+def restore_exposed_edges(layers, previous, original, registered):
+    """Recover matte coverage from a registered transparent drawing at isolated fabric edges."""
+    def on_white(image):
+        matte = Image.new('RGBA', image.size, 'white')
+        matte.alpha_composite(image)
+        return matte.convert('RGB')
+
+    if original.mode != 'RGBA' or original.size != previous.size or ImageChops.difference(on_white(original), registered.convert('RGB')).getbbox():
+        raise ValueError('The transparent drawing must match the registered white input exactly.')
+    difference = ImageChops.difference(on_white(previous), registered.convert('RGB'))
+    red, green, blue = difference.split()
+    changed = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+    eligible = changed.point(lambda v: 0 if v else 255)
+    changed_counts = {}
+    for name in ('topwear', 'headwear'):
+        if name not in layers:
+            continue
+        image = layers[name]
+        alpha = image.getchannel('A')
+        solid = alpha.point(lambda v: 255 if v >= 245 else 0)
+        near = dilate(alpha.point(lambda v: 255 if v >= 24 else 0), 3)
+        band = ImageChops.subtract(near, erode(solid, 3))
+        others = Image.new('L', image.size)
+        for other, backing in layers.items():
+            if other != name:
+                others = ImageChops.lighter(others, backing.getchannel('A'))
+        isolated = ImageChops.subtract(band, dilate(others.point(lambda v: 255 if v else 0), 2))
+        mask = ImageChops.multiply(isolated, eligible)
+        image.paste(original, (0, 0), mask)
+        changed_counts[name] = mask.histogram()[255]
+    composite = Image.new('RGBA', previous.size)
+    for image in layers.values():
+        composite.alpha_composite(image)
+    if ImageChops.difference(on_white(composite), on_white(previous)).getbbox():
+        raise ValueError('Restoring original edge coverage changed the neutral white composite.')
+    return composite, changed_counts
 
 
 def main():
@@ -116,11 +176,22 @@ def main():
             update=generated_face_references
             generated_ears=Image.open(candidate/'masks/generated-ears.png').convert('L')
         reference=update(current['base'],reference,feature_masks['face-parts-selected'],feature_masks['face-parts-patches'],feature_masks['face-parts-clean-skin'])
-    layers,composite,owners,check=expand_layers(current,labels,reference,generated_face=generated_face,generated_ears=generated_ears)
+    mask_path = args.job_root / 'input' / 'headwear-mask.png'
+    headwear_mask = Image.open(mask_path) if mask_path.is_file() else None
+    layers,composite,owners,check=expand_layers(current,labels,reference,generated_face=generated_face,generated_ears=generated_ears,headwear_mask=headwear_mask)
+    original_path = args.job_root / 'input' / 'exterior-rgba.png'
+    if original_path.is_file():
+        with Image.open(original_path) as original, Image.open(source) as registered:
+            composite, counts = restore_exposed_edges(layers, composite, original, registered)
+        check['exposedEdges'] = {'sourceSha256': file_hash(original_path), 'selectedPixels': counts,
+                                 'comparison': 'Original RGBA on isolated edges; neutral white composite exactly preserved.'}
+        check['comparison'] += ' This RGBA check precedes registered exterior edge recovery.'
     root=args.job_root/'ownership-rig';folder=root/'layers';folder.mkdir(parents=True,exist_ok=True)
     for name,im in layers.items():im.save(folder/f'{name}.png')
     composite.save(root/'composite.png');owners.save(root/'body-owners.png');make_contact_sheet([folder/f'{name}.png' for name in layers],root/'layers-overview.png')
     result={'schemaVersion':1,'productionReady':False,'sourceSha256':job['input']['sha256'],'candidateReviewSha256':file_hash(candidate/'review.json'),'candidateLabelsSha256':file_hash(candidate/'ownership-labels.png'),'candidateLayers':{n:report['artifacts'][n]['sha256'] for n in current},'referenceLayerSha256':{n:file_hash(split/'layers'/f'{n}.png') for n in reference},'referenceSegmentationSha256':file_hash(split/'segmentation.json'),'staticConservation':check,'order':list(layers),'outputLayers':{n:file_hash(folder/f'{n}.png') for n in layers},'method':'Candidate hair layers unchanged. Candidate body paint is partitioned into clothing, neck, ears and face. Existing opaque feature masks select facial artwork from that same body; existing face skin and eye-white backing remain only beneath higher features. No new expression artwork.','limitations':['Layer expansion alone establishes neither PSD QA nor natural motion.','Existing expression review exceptions must be retained by repair.']}
+    if headwear_mask is not None:
+        result['headwearMaskSha256'] = file_hash(mask_path)
     if feature_masks:
         result['faceParts']=report['refinement']['faceParts']
         result['featureMaskSha256']={name:file_hash(candidate/'masks'/f'{name}.png') for name in feature_masks}

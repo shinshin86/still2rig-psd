@@ -26,6 +26,8 @@ export interface ReorderedPsdResult {
 
 const LAYER_LABELS: Record<string, string> = {
   'back hair': '後ろ髪',
+  legwear: '脚・靴下',
+  footwear: '靴',
   bottomwear: '下半身・下の服',
   handwear: '腕・手',
   topwear: '上半身・服',
@@ -41,6 +43,13 @@ const LAYER_LABELS: Record<string, string> = {
   ...Object.fromEntries(expressions.map(item => [item.name, item.label])),
   'front hair': '前髪',
   headwear: '髪飾り・帽子',
+  earwear: '耳飾り',
+  'hair ribbon': '髪のリボン',
+  necktie: 'ネクタイ',
+  neckwear: '首元の飾り',
+  'neck ribbon': '襟元のリボン',
+  sleeve: '袖',
+  skirt: 'スカート',
 };
 
 function normalizedName(name: string): string {

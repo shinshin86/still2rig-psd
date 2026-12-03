@@ -68,7 +68,7 @@ async function startServer(port, jobsRoot) {
   throw new Error(`Preview server did not start.\n${log}`);
 }
 
-async function loadPsd(page, file) {
+async function loadPsd(page, file, modes) {
   await page.evaluate(() => {
     if (window.rigQa) window.rigQa.ready = false;
     globalThis.__motionQaClock.resetRandom();
@@ -87,14 +87,17 @@ async function loadPsd(page, file) {
   if (!ready) throw new Error(`Renderer load timed out: ${path.basename(file)}`);
   const error = await page.evaluate(() => window.rigQa.error);
   if (error) throw new Error(`Renderer could not load ${path.basename(file)}: ${error}`);
-  await page.evaluate(() => {
+  await page.evaluate(({ detailMotion, conversationMotion }) => {
+    window.rigQa.setRuntimeKind(detailMotion || conversationMotion ? 'extended' : 'original');
+    window.rigQa.setProfileParameter('detailMotion', Number(detailMotion));
+    window.rigQa.setProfileParameter('conversationMotion', Number(conversationMotion));
     window.rigQa.setAutoBlink(false);
     window.rigQa.setMode('static');
     window.rigQa.setBackground('solid');
     window.rigQa.setViewTransform(0, 0, 1);
     window.rigQa.setState(1, 0);
     window.rigQa.setFaceInspectionCapture(true);
-  });
+  }, modes);
   await advanceMotionClock(page, 800);
   return page.evaluate(() => ({
     anchors: window.rigQa.anchors,
@@ -105,6 +108,7 @@ async function loadPsd(page, file) {
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
+  const modes = { detailMotion: args['detail-motion'] === 'on', conversationMotion: args['conversation-motion'] === 'on' };
   const psdFile = path.resolve(args.psd);
   const referencePsd = path.resolve(args['reference-psd'] || args.psd);
   const outDir = path.resolve(args.out);
@@ -117,7 +121,7 @@ async function main() {
   if (!preflight.pass || !referencePreflight.pass) {
     const failure = !preflight.pass ? preflight : referencePreflight;
     const report = { schemaVersion: 1, adapter: 'still2rig-psd built-in preview renderer',
-      psd: path.basename(psdFile), ...failure, captures: {} };
+      ...modes, psd: path.basename(psdFile), ...failure, captures: {} };
     await fs.writeFile(path.join(outDir, 'motion-qa.json'), `${JSON.stringify(report, null, 2)}\n`);
     console.log(JSON.stringify(report));
     return;
@@ -137,7 +141,7 @@ async function main() {
     const probe = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await probe.addInitScript(installFixedMotionClock);
     await probe.goto(`${baseUrl}/?autoload=0`, { waitUntil: 'domcontentloaded' });
-    const probeInfo = await loadPsd(probe, referencePsd);
+    const probeInfo = await loadPsd(probe, referencePsd, modes);
     const cssWidth = await probe.evaluate(() => document.querySelector('#rig-canvas').getBoundingClientRect().width);
     await probe.close();
     const deviceScaleFactor = probeInfo.canvas.width / cssWidth;
@@ -184,9 +188,9 @@ async function main() {
       return { label, frame, file: path.relative(outDir, file), faceInspection };
     };
 
-    const reference = await loadPsd(page, referencePsd);
+    const reference = await loadPsd(page, referencePsd, modes);
     const referenceFrame = (await capture('reference', 'neutral')).frame;
-    const info = referencePsd === psdFile ? reference : await loadPsd(page, psdFile);
+    const info = referencePsd === psdFile ? reference : await loadPsd(page, psdFile, modes);
 
     const captures = {};
     const setState = (eye, mouth, expressions = {}) => page.evaluate(([e, m, x]) => window.rigQa.setState(e, m, x), [eye, mouth, expressions]);
@@ -287,7 +291,7 @@ async function main() {
 
     // Keep the motion sequence stable: wind follows the fixed simulation time.
     // Reload to remove drag inertia before checking expression isolation.
-    await loadPsd(page, psdFile);
+    await loadPsd(page, psdFile, modes);
     for (const name of ['tears','sweat','anger_mark','mouth_laugh','mouth_round'].filter(name=>expressionMasks[name])) {
       const key = name === 'anger_mark' ? 'angerMark' : name === 'mouth_laugh' ? 'mouthLaugh' : name === 'mouth_round' ? 'mouthRound' : name;
       captures[name] = [];
@@ -334,7 +338,7 @@ async function main() {
       adapter: 'still2rig-psd built-in preview renderer (Playwright, headless Chromium)',
       captureMode: 'native canvas on solid QA background, fixed simulation clock',
       contract: 'configs/motion-qa-contract.json',
-      psd: path.basename(psdFile),
+      ...modes, psd: path.basename(psdFile),
       referencePsd: path.basename(referencePsd),
       clock: await page.evaluate(() => globalThis.__motionQaClock.snapshot()),
       canvas: info.canvas,

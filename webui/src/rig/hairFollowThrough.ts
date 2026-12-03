@@ -1,0 +1,51 @@
+export interface HairFollower {
+  position: number;
+  velocity: number;
+  previousTarget: number;
+  offset: number;
+  ready: boolean;
+}
+
+export function createHairFollower(): HairFollower {
+  return { position: 0, velocity: 0, previousTarget: 0, offset: 0, ready: false };
+}
+
+/** Advance the free end of one lock in model pixels. A longer lock has a
+ * longer pendulum period. The crown and facial artwork do not use this offset. */
+export function advanceHairFollower(state: HairFollower, root: number, wind: number,
+  length: number, faceHeight: number, lag: number, softness: number, afterMotion: number, dt: number) {
+  const target = root + wind;
+  if (!state.ready) {
+    state.position = root;
+    state.velocity = 0;
+    state.previousTarget = root;
+    state.offset = 0;
+    state.ready = true;
+  }
+  if (dt <= 0) return;
+  const relativeLength = Math.min(2, Math.max(.08, length / Math.max(1, faceHeight)));
+  const frequency = 15 / (Math.sqrt(relativeLength) * (.55 + lag));
+  const normalDamping = .69 - .22 * softness / (1 + softness);
+  const damping = afterMotion <= .5
+    ? .96 + (normalDamping - .96) * (2 * afterMotion)
+    : normalDamping + (.12 - normalDamping) * (2 * afterMotion - 1);
+  const decay = damping * frequency;
+  const oscillation = frequency * Math.sqrt(1 - damping * damping);
+  // Interpolate the attachment between input samples. In the frame of this
+  // moving equilibrium the remaining spring has an exact damped solution.
+  const targetSpeed = (target - state.previousTarget) / dt;
+  const dragDistance = 2 * damping * targetSpeed / frequency;
+  const separation = state.position - (state.previousTarget - dragDistance);
+  const relativeSpeed = state.velocity - targetSpeed;
+  const cosine = Math.cos(oscillation * dt);
+  const sine = Math.sin(oscillation * dt);
+  const envelope = Math.exp(-decay * dt);
+  state.position = target - dragDistance + envelope * (separation * cosine +
+    (relativeSpeed + decay * separation) * sine / oscillation);
+  state.velocity = targetSpeed + envelope * (relativeSpeed * cosine -
+    (decay * relativeSpeed + frequency * frequency * separation) * sine / oscillation);
+  state.previousTarget = target;
+  // Short locks cannot swing farther than their visible free length.
+  const limit = Math.min(length * .18, faceHeight * .10);
+  state.offset = limit > 0 ? limit * Math.tanh((state.position - root) / limit) : 0;
+}

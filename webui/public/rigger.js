@@ -21,8 +21,13 @@
   }
   function baseName(n) { return n.replace(/_\d+$/, ''); }
 
+  // Keep the legacy neutral depth for optional attachment drawings.
+  var DETAIL_ATTACHMENTS = new Set(['sleeve', 'skirt', 'hair ribbon', 'necktie', 'neckwear', 'neck ribbon']);
+
   var SLOTS = {
     'back hair':   { depth: 0.55, group: 'head', phys: 'hair' },
+    'legwear':     { depth: 1.00, group: 'body' },
+    'footwear':    { depth: 1.00, group: 'body' },
     'bottomwear':  { depth: 0.88, group: 'body' },
     'neck':        { depth: 0.95, group: 'body' },
     'topwear':     { depth: 0.90, group: 'body' },
@@ -45,6 +50,8 @@
     'eyes_half': { depth: 1.12, group: 'head', split: true, fade: 'eyeHalf' },
     'eyes_sad': { depth: 1.12, group: 'head', split: true, fade: 'eyeSad' },
     'mouth_close': { depth: 1.08, group: 'head', fade: 'mouthClose' },
+    'mouth_smile_close': { depth: 1.08, group: 'head', fade: 'mouthSmileClose' },
+    'mouth_frown_open': { depth: 1.08, group: 'head', fade: 'mouthFrownOpen' },
     'mouth_laugh': { depth: 1.08, group: 'head', fade: 'mouthLaugh' },
     'mouth_round': { depth: 1.08, group: 'head', fade: 'mouthRound' },
     'mouth_open':  { depth: 1.08, group: 'head', fade: 'mouthOpen' },
@@ -424,7 +431,7 @@
       if (!slot) {
         var c0 = centroidOf(e.alpha, W, H);
         slot = { depth: 1.0, group: (c0 && c0.cy < FACE.y1) ? 'head' : 'body' };
-        warnings.push('未知のレイヤー名 "' + e.name + '" — ' + slot.group + ' として扱います');
+        if (!DETAIL_ATTACHMENTS.has(bn)) warnings.push('未知のレイヤー名 "' + e.name + '" — ' + slot.group + ' として扱います');
       }
       if (slot.split) {
         var masks = splitSides(e.alpha, W, H, FACE.cx);

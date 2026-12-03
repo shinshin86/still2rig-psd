@@ -3,6 +3,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 
 import { defineConfig } from 'vite';
+import { licenseNotices } from './build/license-notices.mjs';
 import { liveRelayPlugin } from './server/live-relay.mjs';
 import { expressionRemotePlugin } from './server/expression-remote.mjs';
 import { createRequire } from 'node:module';
@@ -250,6 +251,7 @@ function faceAssetsPlugin() {
 
 const liveRelay = liveRelayPlugin({ listPsds: listGeneratedPsds, trusted: isTrustedActionRequest, sendJson });
 export default defineConfig({
+  base: './',
   // All app APIs are local/same-origin; let protected endpoints reject OPTIONS themselves.
   server: { cors: false },
   preview: { cors: false },
@@ -258,5 +260,15 @@ export default defineConfig({
     tokenFile: path.join(repositoryRoot, '.still2rig-psd', 'expression-token'),
     activeSource: psd => liveRelay.activeSource(psd),
   })],
-  build: { rolldownOptions: { input: { main: path.join(import.meta.dirname, 'index.html'), stream: path.join(import.meta.dirname, 'stream.html') } } },
+  build: {
+    license: { fileName: 'licenses/dependencies.md' },
+    rolldownOptions: {
+      plugins: [licenseNotices()],
+      input: {
+        main: path.join(import.meta.dirname, 'index.html'),
+        stream: path.join(import.meta.dirname, 'stream.html'),
+        embed: path.join(import.meta.dirname, 'embed.html'),
+      },
+    },
+  },
 });

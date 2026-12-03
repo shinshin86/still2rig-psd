@@ -35,43 +35,80 @@ export function mouthContour(layer, outlineOnly=false, lipLineOnly=false) {
   return {left:left+layer.x,right:right+layer.x+1,top,bottom};
 }
 
-/** One drawing at a time. Handoffs happen inside a shared narrow-lip band. */
-export function createMouthController(contours) {
+function blendLipLines(neutral, expression, strength) {
+  if (!expression || strength <= 0) return neutral;
+  if (strength >= 1) return expression;
+  const count = Math.max(neutral.top.length, expression.top.length);
+  const edge = key => Array.from({length: count}, (_, i) => {
+    const u = i / Math.max(1, count - 1);
+    return mix(sample(neutral[key], u), sample(expression[key], u), strength);
+  });
+  return { left: mix(neutral.left, expression.left, strength), right: mix(neutral.right, expression.right, strength),
+    top: edge('top'), bottom: edge('bottom') };
+}
+
+/** One drawing per frame, registered to the expression's resting lip line. */
+export function createMouthController(contours, pairedSpeech = true) {
   const closed=contours.mouth_close??contours.mouth_open;
   const base=contours.mouth_open??closed;
   let shape='base',isClosed=true,seamClosed=false;
-  const drawings={base:'mouth_open',laugh:'mouth_laugh',round:'mouth_round'};
+  const drawings={base:'mouth_open',laugh:'mouth_laugh',round:'mouth_round',frown:'mouth_frown_open'};
   const available={base,laugh:contours.mouth_laugh,round:contours.mouth_round};
+  const smilePair = pairedSpeech && contours.mouth_close && available.laugh && contours.mouth_smile_close;
+  const frownPair = pairedSpeech && contours.mouth_close && contours.mouth_frown && contours.mouth_frown_open;
+  if (frownPair) available.frown = frownPair;
+  const shapes = Object.keys(available).filter(key => available[key]);
   return {
     getState() {return {shape,isClosed,seamClosed};},
     setState(state) {shape=available[state.shape]?state.shape:'base';isClosed=Boolean(state.isClosed);seamClosed=Boolean(state.seamClosed);},
-    resolve(params,restWeight=1) {
+    resolve(params,restWeight=1,trackingLipWidth=false) {
       if(!closed)return {drawing:'',openness:clamp(params.mouthOpen??0),progress:0,weights:{base:1,laugh:0,round:0}};
       let laugh=available.laugh?clamp(params.mouthLaugh??0):0;
       let round=available.round?clamp(params.mouthRound??0):0;
-      const total=Math.max(1,laugh+round);laugh/=total;round/=total;
-      const weights={base:1-laugh-round,laugh,round};
-      const ranked=Object.keys(weights).filter(key=>available[key]).sort((a,b)=>weights[b]-weights[a]);
+      const frown=contours.mouth_frown?clamp(params.mouthFrown??0):0;
+      const frownWeight = frownPair ? frown : 0;
+      const total=Math.max(1,laugh+round+frownWeight);laugh/=total;round/=total;
+      const weights={base:Math.max(0,1-laugh-round-frownWeight/total),laugh,round};
+      const sadness = frownWeight / total;
+      if (frownPair) weights.frown = sadness;
+      const ranked=[...shapes].sort((a,b)=>weights[b]-weights[a]);
       if(!available[shape])shape=ranked[0];
       if(weights[ranked[0]]>weights[shape]+.04)shape=ranked[0];
       const gap=weights[ranked[0]]-(weights[ranked[1]]??0);
-      const shapeGate=smooth((gap-.08)/.24);
-      const openness=clamp(Math.max(params.mouthOpen??0,Math.max(.22*laugh+.4*round,params.expressionMouthOpen??0)*clamp(restWeight)));
+      // A presenter can hold any intermediate lip width while sustaining a
+      // vowel. Keep the jaw open and fit one drawing to the shared contour.
+      const smileStrength = smilePair ? laugh : 0;
+      const paired = smileStrength > 0 || sadness > 0;
+      const shapeGate=trackingLipWidth || paired ? 1 : smooth((gap-.08)/.24);
+      const restingOpen = (smilePair ? 0 : .22*laugh) + .4*round;
+      const openness=clamp(Math.max(params.mouthOpen??0,Math.max(restingOpen,params.expressionMouthOpen??0)*clamp(restWeight)));
       const threshold=.065+.07*clamp(params.mouthEase??.45);
       if(isClosed && openness>threshold+.012)isClosed=false;
       else if(!isClosed && openness<threshold-.012)isClosed=true;
       const opening=clamp((openness-threshold-.018)/(1-threshold-.018))**(.55+.2*clamp(params.mouthEase??.45));
-      const progress=(weights.base*opening+(laugh+round)*Math.sqrt(opening))*shapeGate;
+      const progress=(weights.base*opening+(1-weights.base)*Math.sqrt(opening))*shapeGate;
       if(shapeGate<.01)seamClosed=true;
       else if(shapeGate>.08)seamClosed=false;
-      const frown=contours.mouth_frown?clamp(params.mouthFrown??0):0;
-      const rest=frown>=.5?'mouth_frown':'mouth_close';
+      const rest=frown>=.5?'mouth_frown':smileStrength>=.5?'mouth_smile_close':'mouth_close';
+      let restContour = closed;
+      if (paired) {
+        // Interpolating the three anchors in barycentric proportions keeps a
+        // direct smile-to-frown transition continuous through the midpoint.
+        restContour = blendLipLines(closed, smilePair, smileStrength / Math.max(.00001, 1 - sadness));
+        restContour = blendLipLines(restContour, contours.mouth_frown, sadness);
+      }
       const drawing=(isClosed||seamClosed)&&contours.mouth_close?rest:(contours[drawings[shape]]?drawings[shape]:rest);
-      return {drawing,openness,progress:isClosed?0:progress,weights,opening,shapeGate,frown};
+      return {drawing,openness,progress:isClosed?0:progress,weights,opening,shapeGate,frown,restContour};
     },
     warp(x,y,name,frame) {
       const source=contours[name];
       if(!source || !closed || !base)return {x,y,visibility:1};
+      const line = frame.restContour ?? closed;
+      if (line !== closed && ['mouth_smile_close','mouth_frown','mouth_close'].includes(name)) {
+        const u = (x-source.left) / Math.max(1, source.right-source.left);
+        const offset = (sample(line.top,u)+sample(line.bottom,u)-sample(source.top,u)-sample(source.bottom,u))/2;
+        return {x:mix(line.left,line.right,u),y:y+offset,visibility:1};
+      }
       if((name==='mouth_close'||name==='mouth_frown') && frame.frown>0 && contours.mouth_frown) {
         const frown=contours.mouth_frown,u=(x-source.left)/Math.max(1,source.right-source.left),t=frame.frown;
         const sourceCenter=(sample(source.top,u)+sample(source.bottom,u))/2;
@@ -87,9 +124,9 @@ export function createMouthController(contours) {
       const sourceTop=sample(source.top,u),sourceBottom=sample(source.bottom,u);
       const v=(y-sourceTop)/Math.max(1,sourceBottom-sourceTop);
       let fullLeft=0,fullRight=0,fullTop=0,fullBottom=0;
-      const closedTop=sample(closed.top,u),closedBottom=sample(closed.bottom,u);
+      const closedTop=sample(line.top,u),closedBottom=sample(line.bottom,u);
       const opening=frame.opening,root=Math.sqrt(opening);
-      for(const key of ['base','laugh','round']) {
+      for(const key of shapes) {
         const contour=available[key]??base,w=frame.weights[key];
         const scale=key==='base'?opening:root;
         const widthScale=key==='round'?.25+.75*root:1;
@@ -99,7 +136,7 @@ export function createMouthController(contours) {
         fullBottom+=mix(closedBottom,sample(contour.bottom,u),scale)*w;
       }
       const widthRestore=smooth((frame.weights.base*opening+(1-frame.weights.base)*root)/.25)*frame.shapeGate;
-      const left=mix(closed.left,fullLeft,widthRestore),right=mix(closed.right,fullRight,widthRestore);
+      const left=mix(line.left,fullLeft,widthRestore),right=mix(line.right,fullRight,widthRestore);
       const top=mix(closedTop,fullTop,frame.shapeGate),bottom=mix(closedBottom,fullBottom,frame.shapeGate);
       return {x:mix(left,right,u),y:mix(top,bottom,v),visibility:1};
     },

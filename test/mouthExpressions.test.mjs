@@ -47,6 +47,18 @@ test('small input oscillations do not alternate mouth drawings at either handoff
   assert.equal(c.resolve({mouthOpen:.8,mouthLaugh:.8}).drawing,'mouth_laugh');
 });
 
+test('sustained tracked vowels stay open at intermediate lip widths', () => {
+  const mouth = createMouthController(contours);
+  for (const key of ['mouthLaugh', 'mouthRound']) {
+    for (let step = 0; step <= 20; step++) {
+      const pose = mouth.resolve({ mouthOpen: .8, [key]: step / 20 }, 1, true);
+      assert.notEqual(pose.drawing, 'mouth_close');
+      assert.ok(pose.progress > 0);
+    }
+  }
+  assert.equal(mouth.resolve({ mouthOpen: 0, mouthLaugh: .5 }, 0, true).drawing, 'mouth_close');
+});
+
 test('shape handoff uses matching geometry, while a full opening restores the selected drawing',()=>{
   const c=createMouthController(contours);
   const seam=c.resolve({mouthOpen:1,mouthLaugh:.5});
@@ -131,4 +143,38 @@ test('closed lip fill folds behind its ink before a drawing handoff',()=>{
  assert.equal(c.warp(90,85,'mouth_close',begin).y,85);
  assert.equal(c.warp(90,85,'mouth_close',end).y,73);
  assert.equal(c.warp(90,72,'mouth_close',end).y,72);
+});
+
+test('paired speech follows the drawn expression through silent, voiced and interrupted frames', () => {
+  const drawings = {
+    ...contours,
+    mouth_smile_close: { left: 34, right: 146, top: [65, 74, 65], bottom: [66, 75, 66] },
+    mouth_frown: { left: 45, right: 135, top: [75, 69, 75], bottom: [76, 70, 76] },
+    mouth_frown_open: { left: 44, right: 136, top: [76, 67, 76], bottom: [77, 101, 77] },
+  };
+  const mouth = createMouthController(drawings);
+  for (const [parameter, close, open] of [
+    ['mouthLaugh','mouth_smile_close','mouth_laugh'],
+    ['mouthFrown','mouth_frown','mouth_frown_open'],
+  ]) {
+    for (const amount of [0,.6,1,.4,0]) {
+      const frame = mouth.resolve({ [parameter]: 1, mouthOpen: amount }, 0);
+      assert.equal(frame.drawing, amount ? open : close);
+      if (amount === 0 || amount === 1) {
+        const art = drawings[frame.drawing];
+        const point = mouth.warp(art.left, art.top[0], frame.drawing, frame);
+        assert.equal(point.x, art.left);
+        assert.equal(point.y, art.top[0]);
+      }
+    }
+  }
+  for (let step = 0; step <= 20; step++) {
+    const t = step / 20;
+    const frame = mouth.resolve({ mouthLaugh: 1-t, mouthFrown: t, mouthOpen: .8 });
+    assert.ok(frame.progress > 0);
+    assert.ok(['mouth_laugh','mouth_frown_open'].includes(frame.drawing));
+  }
+  const legacy = createMouthController(drawings, false);
+  assert.equal(legacy.resolve({ mouthLaugh: 1 }, 0).drawing, 'mouth_close');
+  assert.equal(legacy.resolve({ mouthFrown: 1, mouthOpen: .7 }).drawing, 'mouth_open');
 });
