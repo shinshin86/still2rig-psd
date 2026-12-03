@@ -128,3 +128,38 @@ test('adjacent pleats open on the drawn side of each crease, and settle at rest'
     assert.ok(at30[frame].every((v, i) => Math.abs(v - at60[frame][i]) < .4));
   }
 });
+
+test('a waist bow keeps its knot on the garment while its loops and tail respond independently', () => {
+  const panel = { layer: 'topwear', material: 'hem', pivot: [50, 10], tip: [50, 90],
+    outline: [[0, 0], [100, 0], [100, 100], [0, 100]], feather: 4 };
+  const knot = [50, 40];
+  const piece = (kind, tip, outline) => ({ kind, tip, outline, feather: 4 });
+  const bow = { knot, radius: 6, pieces: [
+    piece('loop', [28, 40], [[14, 22], [51, 22], [51, 54], [14, 54]]),
+    piece('loop', [72, 40], [[49, 22], [86, 22], [86, 54], [49, 54]]),
+    piece('tail', [50, 84], [[32, 40], [66, 40], [66, 98], [32, 98]]),
+  ] };
+  const mesh = createRegionSurface([{ ...panel, bows: [bow] }], base, 1, 1);
+  function vertex(x, y) {
+    const i = mesh.cur.findIndex((v, n) => n % 2 === 0 && Math.abs(v - x) < .001 && Math.abs(mesh.cur[n+1] - y) < .001);
+    assert.ok(i >= 0);
+    return i;
+  }
+  const pins = [vertex(...knot), vertex(54, 40), vertex(50, 44), vertex(92, 76)];
+  const [left, right, tail] = bow.pieces.map(p => vertex(...p.tip));
+  const local = i => mesh.cur[i] - mesh.reference[i];
+  let mirrored = false, tailTravel = 0;
+  for (let frame = 0; frame <= 240; frame++) {
+    projectRegionSurface(mesh, base);
+    moveRegions(mesh, 1/60, 1, 1, 0, .6, 1, .9, Math.min(frame / 15, 1));
+    for (const i of pins) { assert.equal(local(i), 0); assert.equal(local(i + 1), 0); }
+    mirrored ||= local(left + 1) * local(right + 1) < -1;
+    tailTravel = Math.max(tailTravel, Math.abs(local(tail)));
+  }
+  assert.ok(mirrored);
+  assert.ok(tailTravel > 1);
+  assert.ok(Math.abs(local(tail)) < .1 && Math.abs(local(left + 1)) > 1);
+  projectRegionSurface(mesh, base);
+  moveRegions(mesh, 1/60, 1, 0, 1, .6, 1, 0, -1);
+  assert.deepEqual(mesh.cur, mesh.reference);
+});

@@ -95,6 +95,14 @@ length. The PSD can carry up to 32 folds. Folds share the painted surface and
 draw order of their panel. Revealing cloth hidden behind an overlap requires
 separately drawn backing.
 
+A `hem` can also carry `bows`. For each bow, mark its `knot` in canvas
+coordinates and a fixed `radius` in pixels that covers the knot or brooch.
+List the visible `pieces` with a `kind` of `loop` or `tail`, an outer `tip`,
+an `outline` and a `feather`. The renderer first poses the fabric under the
+bow. The two loops rock around the knot when the wearer turns, while the free
+tails bend and settle according to their length. The accessory control
+adjusts the bow's own movement independently of the supporting skirt.
+
 When the ownership split puts an exposed accessory across multiple layers,
 `split-rig-layers` accepts a canvas-sized binary grayscale
 `input/headwear-mask.png`. White transfers the visible drawing into headwear.

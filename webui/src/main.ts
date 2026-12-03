@@ -2144,6 +2144,7 @@ function setCameraConflicts(active: boolean): void {
   ]);
   const hasHangingHeadwear = avatar?.hasHangingHeadwear() ?? false;
   const hasAuthoredHem = avatar?.hasAuthoredHem() ?? false;
+  const hasBow = activeRig?.layers.some(layer => layer.motionRegions?.some(region => region.bows?.length));
   for (const [name, control] of advancedControls) {
     if (control.definition.group === 'pose') {
       const available = avatar?.hasWeightShift();
@@ -2157,7 +2158,7 @@ function setCameraConflicts(active: boolean): void {
     const missingOrnament = name === 'detailOrnamentRoot' && !hasHangingHeadwear;
     const detailMissing = name === 'hairPeriodSeconds' || name === 'hairAfterMotion'
       ? !activeRig?.layers.some(layer => layer.strands?.length)
-      : detailParts && !detailParts.some(candidate => avatarParts.has(candidate)) && !(name === 'detailAccessory' && hasHangingHeadwear)
+      : detailParts && !detailParts.some(candidate => avatarParts.has(candidate)) && !(name === 'detailAccessory' && (hasHangingHeadwear || hasBow))
         && !(name === 'detailSkirt' && hasAuthoredHem);
     const missing = Boolean(missingOrnament || detailMissing || (part && !avatarParts.has(part)));
     control.unavailable.hidden = !missing;

@@ -219,7 +219,9 @@ test('carries authored motion regions inside the PSD and rejects a different can
     outline: [[20, 57], [42, 57], [43, 94], [18, 94]],
   };
   const fold = { pivot: [30, 70], tip: [30, 84], lip: [37, 84], outline: region.outline, feather: 3, stiffness: .8 };
-  const attached = { ...region, pivot: [32, 82], tip: [32, 93], parent: 0, folds: [fold] };
+  const tail = { kind: 'tail', tip: [32, 85], outline: region.outline, feather: 3 };
+  const bow = { knot: [30, 65], radius: 3, pieces: [tail] };
+  const attached = { ...region, pivot: [32, 82], tip: [32, 93], parent: 0, folds: [fold], bows: [bow] };
   const options = { layerDir, output, reportFile: path.join(root, 'build.json'),
     motionRegions: { version: 1, canvas: [96, 96], regions: [region, attached] } };
   buildPsd(options);
@@ -229,6 +231,10 @@ test('carries authored motion regions inside the PSD and rejects a different can
   assert.deepEqual(readMotionRegions(xmp, 48, 48, ['topwear']), []);
   assert.deepEqual(readMotionRegions(xmp, 96, 96, []), []);
   assert.deepEqual(readMotionRegions(undefined, 96, 96, ['topwear']), []);
+  options.motionRegions.regions = [{ ...region, bows: [{ ...bow, pieces: [{ ...tail, tip: [32, 65] }] }] }];
+  assert.throws(() => buildPsd(options), /beyond its knot/);
+  options.motionRegions.regions = [{ ...region, bows: [{ ...bow, pieces: Array(33).fill(tail) }] }];
+  assert.throws(() => buildPsd(options), /32 pieces/);
   options.motionRegions.regions = [{ ...region, folds: [{ ...fold, lip: fold.tip }] }];
   assert.throws(() => buildPsd(options), /lip/);
   options.motionRegions.regions = [{ ...region, folds: [{ ...fold, stiffness: 0 }] }];

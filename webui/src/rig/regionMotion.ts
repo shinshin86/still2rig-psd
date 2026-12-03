@@ -1,4 +1,4 @@
-import type { CanvasPoint, MotionRegion, RegionGeometry } from '../../../src/motionRegions.mjs';
+import type { BowPiece, CanvasPoint, MotionRegion, RegionGeometry } from '../../../src/motionRegions.mjs';
 import { createDetailState, sampleDetailMotion } from './detailMotion';
 
 function smooth(n: number) {
@@ -33,7 +33,10 @@ function sample(points: Float32Array, t: number[], axis: number) {
   return points[t[0] + axis] * t[3] + points[t[1] + axis] * t[4] + points[t[2] + axis] * t[5];
 }
 
-type Panel = Omit<MotionRegion, 'folds'> & { lip?: CanvasPoint; stiffness?: number };
+type Panel = Omit<MotionRegion, 'folds' | 'bows'> & {
+  lip?: CanvasPoint; stiffness?: number;
+  bow?: { kind: BowPiece['kind']; radius: number };
+};
 
 function bindRegions(regions: Panel[], base: Float32Array, nx: number, ny: number, canvasHeight: number) {
   const depths: number[] = [];
@@ -47,8 +50,12 @@ function bindRegions(regions: Panel[], base: Float32Array, nx: number, ny: numbe
     const stiffness = region.stiffness ?? 1;
     // Express gravity on the canvas scale so the same crease behaves alike
     // on a cropped skirt layer and on a full-length garment.
-    const rate = width ? Math.max(.45, Math.min(1.8, Math.sqrt(.075 * canvasHeight * stiffness / length)))
+    let rate = width ? Math.max(.45, Math.min(1.8, Math.sqrt(.075 * canvasHeight * stiffness / length)))
       : region.material === 'chain' ? .81 : region.material === 'hem' ? .63 : .72;
+    if (region.bow) {
+      const returnRate = region.bow.kind === 'loop' ? .12 : .038;
+      rate = Math.max(.45, Math.min(1.8, Math.sqrt(returnRate * canvasHeight / length)));
+    }
     const xs = region.outline.map(p => p[0]), ys = region.outline.map(p => p[1]);
     const bounds = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
     return { region, depth, length, width, rate, dx, dy, bounds, pivot: triangle(base, nx, ny, x, y), tip: triangle(base, nx, ny, ...region.tip),
@@ -57,8 +64,11 @@ function bindRegions(regions: Panel[], base: Float32Array, nx: number, ny: numbe
   });
   // Blend adjacent panels at a shared fold. A child receives its own pass
   // after the supporting ribbon has moved its attachment.
-  const levels = Array.from({ length: Math.max(...depths) + 1 }, (_, depth) =>
-    bindings.filter(binding => binding.depth === depth));
+  const cloth = bindings.filter(b => !b.region.bow);
+  const levels = Array.from({ length: Math.max(...cloth.map(b => b.depth)) + 1 }, (_, depth) =>
+    cloth.filter(binding => binding.depth === depth));
+  const bows = bindings.filter(b => b.region.bow);
+  if (bows.length) levels.push(bows);
   for (const level of levels) {
     for (let i = 0; i < base.length; i += 2) {
       const x = base[i], y = base[i + 1];
@@ -69,6 +79,10 @@ function bindRegions(regions: Panel[], base: Float32Array, nx: number, ny: numbe
         const along = ((x - b.region.pivot[0]) * b.dx + (y - b.region.pivot[1]) * b.dy) / (b.length * b.length);
         if (along <= 0) continue;
         let weight = edgeWeight([x, y], b.region) * smooth(along * 7);
+        if (b.region.bow) {
+          const free = (along * b.length - b.region.bow.radius) / (b.length - b.region.bow.radius);
+          weight *= smooth(free);
+        }
         if (b.width) {
           const across = ((x - b.region.pivot[0]) * b.dy - (y - b.region.pivot[1]) * b.dx) / b.length;
           weight *= smooth(across / b.width) * smooth(along);
@@ -101,6 +115,15 @@ export function createRegionSurface(regions: MotionRegion[], coarse: Float32Arra
   const panels: Panel[] = [...regions];
   regions.forEach(({ layer, material, folds }, parent) => {
     for (const fold of folds ?? []) panels.push({ ...fold, layer, material, parent });
+  });
+  // A bow is sewn on top of the garment. It samples the finished cloth and
+  // its folds, and cannot take vertex weight away from the supporting panel.
+  regions.forEach(({ layer, material, bows }, parent) => {
+    for (const { knot, radius, pieces } of bows ?? []) {
+      for (const { kind, ...shape } of pieces) {
+        panels.push({ ...shape, pivot: knot, layer, material, parent, bow: { kind, radius } });
+      }
+    }
   });
   const spacing = Math.min(...panels.map(region => region.feather / 2));
   const subdivisions = Math.max(1, Math.min(Math.floor(180 / Math.max(nx, ny)),
@@ -209,7 +232,7 @@ function movePanel(b: RegionBindings[number], reference: Float32Array, points: F
   const axisX = sample(reference, b.tip, 0) - rootX, axisY = sample(reference, b.tip, 1) - rootY;
   const tilt = Math.atan2(b.dx * axisY - b.dy * axisX, b.dx * axisX + b.dy * axisY);
   const chain = region.material === 'chain', hem = region.material === 'hem';
-  const strength = physics * (hem ? skirt : accessory);
+  const strength = physics * (hem && !region.bow ? skirt : accessory);
   // A skirt turns with the hips even when its central pin barely translates.
   // Feed that turn to the follower so a held pose can still settle.
   const drive = (rootX - region.pivot[0]) / b.length - tilt + (hem ? .31 * bodyTurn : 0);
@@ -222,6 +245,19 @@ function movePanel(b: RegionBindings[number], reference: Float32Array, points: F
   }
   state.lastDrive = drive;
   if (!strength) return;
+  if (region.bow?.kind === 'loop') {
+    // The outer lobe can rock and foreshorten while both ends stay tied.
+    // A side-on view narrows one loop and opens the other around the knot.
+    const load = Math.tanh((response.cloth + .45 * bodyTurn - .4 * tilt) * strength);
+    const rock = -.32 * load;
+    const shorten = -.22 * axisX * Math.sign(b.dx) * load;
+    const x = -axisY * rock + shorten, y = axisX * rock;
+    for (const { index, weight } of b.vertices) {
+      points[index] += x * weight;
+      points[index + 1] += y * weight;
+    }
+    return;
+  }
   if (b.width) {
     // Project an opening fold around its drawn crease. Mirrored lips open
     // and close on opposite turns. Only vertices on the free side are bound.
@@ -244,8 +280,9 @@ function movePanel(b: RegionBindings[number], reference: Float32Array, points: F
   }
   // Counter the parent's roll at rest. A chain rotates around its pin; cloth
   // carries the bend from its middle towards a later, more mobile free edge.
-  const limit = chain ? .64 : hem ? .25 : .43;
-  const gravity = -tilt * (chain ? 1 : hem ? .25 : .55);
+  const looseRibbon = region.material === 'ribbon' || region.bow?.kind === 'tail';
+  const limit = chain ? .64 : looseRibbon ? .43 : .25;
+  const gravity = -tilt * (chain ? 1 : looseRibbon ? .55 : .25);
   const angle = (lagged: number) => limit * Math.tanh((gravity - lagged) / limit) * strength;
   const middle = angle(chain ? response.ornament : response.cloth);
   const end = chain ? middle : angle(response.hem);

@@ -19,6 +19,7 @@ export function validateMotionRegions(value, width, height, layerNames) {
   }
   const layerCounts = new Map();
   let foldCount = 0;
+  let bowPieceCount = 0;
   return value.regions.map(region => {
     const { layer, material } = region;
     if (!Object.hasOwn(materials, layer) || !materials[layer].includes(material) || !layerNames.includes(layer)) {
@@ -47,6 +48,25 @@ export function validateMotionRegions(value, width, height, layerNames) {
           throw Error('Fold stiffness must be between 0.4 and 2.5.');
         }
         return { ...shape, lip, ...(stiffness === undefined ? {} : { stiffness }) };
+      });
+    }
+    if (region.bows !== undefined) {
+      if (material !== 'hem' || !Array.isArray(region.bows) || region.bows.length > 8) {
+        throw Error('A garment panel accepts up to eight bows.');
+      }
+      result.bows = region.bows.map(({ knot, radius, pieces }) => {
+        if (!point(knot) || !Number.isFinite(radius) || radius < 1 ||
+            !Array.isArray(pieces) || !pieces.length || bowPieceCount + pieces.length > 32) {
+          throw Error('A bow requires a fixed knot and visible pieces, up to 32 pieces per drawing.');
+        }
+        bowPieceCount += pieces.length;
+        return { knot, radius, pieces: pieces.map(piece => {
+          const { tip, outline, feather } = geometry({ ...piece, pivot: knot });
+          if (!['loop', 'tail'].includes(piece.kind) || Math.hypot(tip[0] - knot[0], tip[1] - knot[1]) <= radius) {
+            throw Error('A bow loop or tail must extend beyond its knot.');
+          }
+          return { kind: piece.kind, tip, outline, feather };
+        }) };
       });
     }
     return result;
