@@ -1,4 +1,4 @@
-import type { BowPiece, CanvasPoint, MotionRegion, RegionGeometry, Ruffle } from '../../../src/motionRegions.mjs';
+import type { BowPiece, CanvasPoint, MotionRegion, RegionGeometry } from '../../../src/motionRegions.mjs';
 import { createDetailState, sampleDetailMotion } from './detailMotion';
 
 function smooth(n: number) {
@@ -33,25 +33,10 @@ function sample(points: Float32Array, t: number[], axis: number) {
   return points[t[0] + axis] * t[3] + points[t[1] + axis] * t[4] + points[t[2] + axis] * t[5];
 }
 
-type Column = { band: Ruffle; at: number; span: number; slope: number };
-type Panel = Omit<MotionRegion, 'folds' | 'bows' | 'ruffles'> & {
+type Panel = Omit<MotionRegion, 'folds' | 'bows'> & {
   lip?: CanvasPoint; stiffness?: number;
   bow?: { kind: BowPiece['kind']; radius: number };
-  column?: Column;
 };
-
-// Linear weights across neighbouring sections sum to one. The two drawn
-// contours determine the attachment and free edge at every intervening x.
-function ruffleWeight({ band, at }: Column, x: number, y: number) {
-  const sections = band.sections, middle = sections[at];
-  const other = sections[x < middle[0] ? at - 1 : at + 1] ?? middle;
-  const t = (x - middle[0]) / (other[0] - middle[0] || 1);
-  const seam = middle[1] + t * (other[1] - middle[1]);
-  const edge = middle[2] + t * (other[2] - middle[2]);
-  const vertical = y < edge ? smooth((y - seam) / (edge - seam)) : 1 - smooth((y - edge) / band.feather);
-  const end = Math.min(x - sections[0][0], sections[sections.length - 1][0] - x);
-  return (1 - t) * vertical * smooth(end / band.feather);
-}
 
 function bindRegions(regions: Panel[], base: Float32Array, nx: number, ny: number, canvasHeight: number) {
   const depths: number[] = [];
@@ -71,21 +56,18 @@ function bindRegions(regions: Panel[], base: Float32Array, nx: number, ny: numbe
       const returnRate = region.bow.kind === 'loop' ? .12 : .038;
       rate = Math.max(.45, Math.min(1.8, Math.sqrt(returnRate * canvasHeight / length)));
     }
-    if (region.column) rate = Math.max(.48, Math.min(1.7, Math.sqrt(.027 * canvasHeight / length)));
     const xs = region.outline.map(p => p[0]), ys = region.outline.map(p => p[1]);
     const bounds = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
     return { region, depth, length, width, rate, dx, dy, bounds, pivot: triangle(base, nx, ny, x, y), tip: triangle(base, nx, ny, ...region.tip),
       vertices: [] as { index: number; weight: number; along: number }[],
-      target: 0, acceleration: 0, state: { spring: createDetailState(), lastDrive: 0 } };
+      state: { spring: createDetailState(), lastDrive: 0 } };
   });
   // Blend adjacent panels at a shared fold. A child receives its own pass
   // after the supporting ribbon has moved its attachment.
-  const cloth = bindings.filter(b => !b.region.bow && !b.region.column);
+  const cloth = bindings.filter(b => !b.region.bow);
   const levels = Array.from({ length: Math.max(...cloth.map(b => b.depth)) + 1 }, (_, depth) =>
     cloth.filter(binding => binding.depth === depth));
   const bows = bindings.filter(b => b.region.bow);
-  const ruffles = bindings.filter(b => b.region.column);
-  if (ruffles.length) levels.push(ruffles);
   if (bows.length) levels.push(bows);
   for (const level of levels) {
     for (let i = 0; i < base.length; i += 2) {
@@ -94,14 +76,6 @@ function bindRegions(regions: Panel[], base: Float32Array, nx: number, ny: numbe
       for (const b of level) {
         const { left, right, top, bottom } = b.bounds;
         if (x < left || x > right || y < top || y > bottom) continue;
-        if (b.region.column) {
-          const weight = ruffleWeight(b.region.column, x, y);
-          if (weight > 0) {
-            b.vertices.push({ index: i, weight, along: 1 });
-            total += weight;
-          }
-          continue;
-        }
         const along = ((x - b.region.pivot[0]) * b.dx + (y - b.region.pivot[1]) * b.dy) / (b.length * b.length);
         if (along <= 0) continue;
         let weight = edgeWeight([x, y], b.region) * smooth(along * 7);
@@ -149,20 +123,6 @@ export function createRegionSurface(regions: MotionRegion[], coarse: Float32Arra
       for (const { kind, ...shape } of pieces) {
         panels.push({ ...shape, pivot: knot, layer, material, parent, bow: { kind, radius } });
       }
-    }
-  });
-  regions.forEach(({ layer, material, ruffles }, parent) => {
-    for (const band of ruffles ?? []) {
-      const sections = band.sections, end = sections.length - 1;
-      sections.forEach(([x, seam, edge], at) => {
-        const left = sections[Math.max(0, at - 1)], right = sections[Math.min(end, at + 1)];
-        const top = Math.min(left[1], seam, right[1]), bottom = Math.max(left[2], edge, right[2]) + band.feather;
-        const span = (x - sections[0][0]) / (sections[end][0] - sections[0][0]);
-        const slope = Math.atan2(right[2] - left[2], right[0] - left[0]);
-        panels.push({ layer, material, parent, pivot: [x, seam], tip: [x, edge], feather: band.feather,
-          outline: [[left[0], top], [right[0], top], [right[0], bottom], [left[0], bottom]],
-          column: { band, at, span, slope } });
-      });
     }
   });
   const spacing = Math.min(...panels.map(region => region.feather / 2));
@@ -258,61 +218,10 @@ export function moveRegions(surface: ReturnType<typeof createRegionSurface>, ela
   const { stages, reference, cur } = surface;
   for (const { panels, triangles } of stages) {
     reference.set(cur);
-    if (panels[0]?.region.column) {
-      moveRuffles(panels, reference, cur, elapsed, physics * skirt, lag, settling, bodyTurn);
-    } else {
-      for (const b of panels) {
-        movePanel(b, reference, cur, elapsed, physics, accessory, skirt, lag, settling, ornamentRoot, bodyTurn);
-      }
+    for (const b of panels) {
+      movePanel(b, reference, cur, elapsed, physics, accessory, skirt, lag, settling, ornamentRoot, bodyTurn);
     }
     limitStrain(triangles, reference, cur);
-  }
-}
-
-function moveRuffles(columns: RegionBindings, reference: Float32Array, points: Float32Array, elapsed: number,
-  strength: number, lag: number, settling: number, bodyTurn: number) {
-  for (const b of columns) {
-    const x = sample(reference, b.pivot, 0), y = sample(reference, b.pivot, 1);
-    const tilt = Math.atan2(sample(reference, b.tip, 0) - x, sample(reference, b.tip, 1) - y);
-    b.target = (x - b.region.pivot[0]) / b.length + .65 * bodyTurn + .55 * tilt;
-    if (!b.state.spring.ready || !strength) {
-      b.state.spring.hem.position = b.state.lastDrive = b.target;
-      b.state.spring.hem.velocity = 0;
-    }
-    b.state.spring.ready = strength > 0;
-  }
-  if (!strength) return;
-  const steps = Math.max(1, Math.ceil(elapsed * 120 - 1e-7)), dt = elapsed / steps;
-  for (let step = 1; step <= steps; step++) {
-    const fraction = step / steps;
-    const offset = (b: RegionBindings[number]) => b.state.spring.hem.position -
-      (b.state.lastDrive + fraction * (b.target - b.state.lastDrive));
-    for (let i = 0; i < columns.length; i++) {
-      const b = columns[i], { band, at } = b.region.column!;
-      const local = offset(b);
-      const left = at > 0 ? offset(columns[i - 1]) : local;
-      const right = at + 1 < band.sections.length ? offset(columns[i + 1]) : local;
-      const rate = (15 - 7 * lag) * b.rate;
-      // Transfer relative stretch across this row without pulling a held
-      // pose back towards the neighbouring section's rest position.
-      b.acceleration = rate * rate * (-local + .35 * ((left + right) / 2 - local)) -
-        1.12 * rate / Math.sqrt(settling) * b.state.spring.hem.velocity;
-    }
-    for (const b of columns) {
-      const spring = b.state.spring.hem;
-      spring.velocity += b.acceleration * dt;
-      spring.position += spring.velocity * dt;
-    }
-  }
-  for (const b of columns) {
-    b.state.lastDrive = b.target;
-    const { span, slope } = b.region.column!;
-    const swing = b.length * Math.tanh(2.4 * (b.state.spring.hem.position - b.target) * strength);
-    const lift = swing * (.46 * (2 * span - 1) + .60 * Math.sin(slope));
-    for (const { index, weight } of b.vertices) {
-      points[index] += weight * swing;
-      points[index + 1] += weight * lift;
-    }
   }
 }
 

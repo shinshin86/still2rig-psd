@@ -95,18 +95,6 @@ length. The PSD can carry up to 32 folds. Folds share the painted surface and
 draw order of their panel. Revealing cloth hidden behind an overlap requires
 separately drawn backing.
 
-To animate a continuous row of scallops, add a `ruffles` array to the hem.
-Trace each uninterrupted row as 3–32 left-to-right `sections`. Each section
-is a triple `[x, seamY, edgeY]` in canvas pixels. Mark changes of depth or
-direction along the drawn fringe. For example,
-`{"sections":[[20,70,80],[35,66,88],[56,70,84]],"feather":6}`
-pins the fabric along the upper contour and lets its deeper middle swing for
-longer. The feather fades the offset beyond the loose edge and at the ends.
-Split the row where another piece of fabric covers it. The runtime follows
-each sewn point on the moving cloth and shares tension between neighbouring
-sections of the same row. The skirt strength, cloth lag and settling controls
-apply to all rows. A drawing can contain up to 128 sections in total.
-
 A `hem` can also carry `bows`. For each bow, mark its `knot` in canvas
 coordinates and a fixed `radius` in pixels that covers the knot or brooch.
 List the visible `pieces` with a `kind` of `loop` or `tail`, an outer `tip`,

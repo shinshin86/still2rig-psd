@@ -20,7 +20,6 @@ export function validateMotionRegions(value, width, height, layerNames) {
   const layerCounts = new Map();
   let foldCount = 0;
   let bowPieceCount = 0;
-  let sectionCount = 0;
   return value.regions.map(region => {
     const { layer, material } = region;
     if (!Object.hasOwn(materials, layer) || !materials[layer].includes(material) || !layerNames.includes(layer)) {
@@ -49,21 +48,6 @@ export function validateMotionRegions(value, width, height, layerNames) {
           throw Error('Fold stiffness must be between 0.4 and 2.5.');
         }
         return { ...shape, lip, ...(stiffness === undefined ? {} : { stiffness }) };
-      });
-    }
-    if (region.ruffles !== undefined) {
-      if (material !== 'hem' || !Array.isArray(region.ruffles)) throw Error('Ruffles require a garment panel.');
-      result.ruffles = region.ruffles.map(({ sections, feather }) => {
-        if (!Array.isArray(sections) || sections.length < 3 || sections.length > 32 ||
-            sectionCount + sections.length > 128 || !Number.isFinite(feather) || feather < 1 || feather > height) {
-          throw Error('Invalid ruffle size or edge feather.');
-        }
-        sectionCount += sections.length;
-        const valid = sections.every((s, i) => Array.isArray(s) && s.length === 3 &&
-          point([s[0], s[1]]) && point([s[0], s[2]]) && s[2] - s[1] >= 2 &&
-          (!i || s[0] > sections[i - 1][0]));
-        if (!valid) throw Error('Ruffle sections must run left to right with a free edge below the seam.');
-        return { sections, feather };
       });
     }
     if (region.bows !== undefined) {
