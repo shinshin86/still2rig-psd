@@ -1,9 +1,27 @@
 {
   "name": "still2rig-psd-runtime",
   "version": "0.1.0",
-  "private": true,
   "description": "Browser runtime for animating layered Still2Rig PSD avatars.",
   "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shinshin86/still2rig-psd.git",
+    "directory": "runtime"
+  },
+  "homepage": "https://github.com/shinshin86/still2rig-psd/tree/main/runtime#readme",
+  "bugs": {
+    "url": "https://github.com/shinshin86/still2rig-psd/issues"
+  },
+  "keywords": [
+    "psd",
+    "avatar",
+    "anime",
+    "animation",
+    "webgl",
+    "rigging",
+    "browser"
+  ],
   "exports": {
     ".": {
       "types": "./index.d.ts",
@@ -11,7 +29,15 @@
     }
   },
   "types": "./index.d.ts",
-  "files": ["dist", "index.d.ts"],
+  "files": [
+    "dist",
+    "index.d.ts",
+    "README.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "build": "tsc --noEmit -p ../webui/tsconfig.json && vite build",
     "prepack": "npm run build"
@@ -19,6 +45,5 @@
   "devDependencies": {
     "typescript": "7.0.2",
     "vite": "8.2.2"
-  },
-  "license": "MIT"
+  }
 }
