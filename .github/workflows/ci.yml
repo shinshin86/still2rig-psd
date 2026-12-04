@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: requirements-local.txt
+
+      - name: Install dependencies
+        run: |
+          npm ci
+          pip install -r requirements-local.txt
+
+      - name: Run tests and self-test
+        run: npm run check
+
+      - name: Build preview
+        run: npm run preview:build
+
+      - name: Build runtime
+        run: npm run runtime:build
+
+      - name: Check runtime package contents
+        run: npm pack --dry-run --workspace still2rig-psd-runtime

@@ -4,24 +4,37 @@ Animate a layered Still2Rig PSD on an HTML canvas using the same motion code as
 the WebUI. The browser ES module bundles the PSD reader, the Anime2.5DRig-derived
 rigger, and the Still2Rig renderer.
 
-## Use the browser module
+## Install
 
-Run `npm run runtime:build` at the repository root. Copy `runtime/dist/`
-(including `licenses/`) to your site, then serve this page and a compatible PSD
-over HTTP. The browser needs WebGL. The canvas takes its resolution from the PSD.
+```sh
+npm install still2rig-psd-runtime
+```
+
+The package is a browser ES module with TypeScript declarations. Use it with a
+bundler such as Vite. The browser needs WebGL.
+
+## Show an avatar
+
+Place a PSD made by Still2Rig PSD where your app can fetch it, such as
+`public/character.psd` in a Vite app. The canvas takes its resolution from the
+PSD.
 
 ```html
 <canvas id="avatar" style="width: 320px; max-width: 100%; height: auto"></canvas>
-<script type="module">
-  import { loadAvatar } from './dist/index.js';
+<script type="module" src="/src/main.ts"></script>
+```
 
-  const response = await fetch('./character.psd');
-  if (!response.ok) throw new Error('Could not load character.psd');
-  const avatar = await loadAvatar(document.querySelector('#avatar'), await response.arrayBuffer());
-  window.addEventListener('pagehide', event => {
-    if (!event.persisted) avatar.dispose();
-  });
-</script>
+```ts
+// src/main.ts
+import { loadAvatar } from 'still2rig-psd-runtime';
+
+const canvas = document.querySelector<HTMLCanvasElement>('#avatar')!;
+const response = await fetch('/character.psd');
+if (!response.ok) throw new Error('Could not load character.psd');
+const avatar = await loadAvatar(canvas, await response.arrayBuffer());
+window.addEventListener('pagehide', event => {
+  if (!event.persisted) avatar.dispose();
+});
 ```
 
 `loadAvatar` starts idle motion and automatic blinking. It rejects if the PSD
@@ -43,15 +56,14 @@ For a speaking smile, pair the drawn open mouth (`mouth_laugh`) with a closed sm
 `mouth_frown_open`. These PSD layers are optional. Existing avatars keep their
 available mouth drawings. A silent input of 0 closes the selected pair.
 
-## Install a local package
+## Build from source
 
-From the repository root, run `npm pack --workspace still2rig-psd-runtime`.
-Install the resulting tarball in your application and import
-`loadAvatar` from `still2rig-psd-runtime`. TypeScript declarations are included.
+Run `npm run runtime:build` at the repository root to build `runtime/dist/`.
+Run `npm pack --workspace still2rig-psd-runtime` to make an installable tarball.
 
 ## License
 
 Still2Rig PSD Runtime is distributed under the MIT License. Its rigger and
 renderer derive from [Anime2.5DRig](https://github.com/852wa/Anime2.5DRig),
-Copyright (c) 2026 hakoniwa, MIT License. Redistribute the license files in
-`dist/licenses/` with the module.
+Copyright (c) 2026 hakoniwa, MIT License. When you redistribute the module,
+include the license files in `dist/licenses/`.
