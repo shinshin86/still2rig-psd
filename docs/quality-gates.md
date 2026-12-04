@@ -307,7 +307,8 @@ npm run still2rig-psd -- motion-qa demo --negative-fixture
 records every capture in the contract at 1:1 model scale on a solid green
 background, and writes frames and `motion-qa.json` under
 `.still2rig-psd/jobs/<job>/reports/motion-qa/`. The job manifest records the
-result under `result.motionQa`.
+result under `result.motionQa`. Both record the SHA-256 of the PSD that was
+checked; `status` marks a result as not current when the PSD has changed since.
 
 When visible `eye_smile` or `blush` artwork is present, the adapter also records
 strengths 0, 0.5, and 1. Smiling eyes require every 0.05 step from 0 to 1,

@@ -259,7 +259,8 @@ npm run still2rig-psd -- motion-qa demo --negative-fixture
 `motion-qa`はジョブのPSDをプレビュー用レンダラーでヘッドレスChromiumを使って開き、
 契約にあるすべての状態を、モデルと同じ倍率・緑一色の背景で収録します。収録画像と
 `motion-qa.json`は`.still2rig-psd/jobs/<job>/reports/motion-qa/`に保存され、結果は
-ジョブの`result.motionQa`にも記録されます。
+ジョブの`result.motionQa`にも記録されます。どちらにも検査したPSDのSHA-256が残り、
+その後にPSDが変わった場合は、`status`がその結果を最新ではないと表示します。
 
 `eye_smile`または`blush`の絵がある場合は、強さ0・0.5・1も収録します。笑い目は
 0〜1を0.05刻みですべて収録し、0.48・0.52と、強さ1のまま半分閉じた状態・完全に閉じた

@@ -304,7 +304,14 @@ npm run still2rig-psd -- motion-qa demo
 
 `repair` は検証済みの取り込み結果を再利用するため、Colab推論をやり直しません。
 現在のPSDとレポートをGit管理外のジョブ領域へ退避し、隔離された修復領域で
-再構築と構造QAを完了してから、WebUIが参照するPSDを更新します。
+再構築と構造QAを完了してから、WebUIが参照するPSDを更新します。そのあと
+`reports/`の品質確認結果・組み立て記録・コンタクトシートも置き換えるので、
+`reports/`には常に今のPSDの結果が入ります。修復ごとの結果は`repairs/<id>/`にも
+残ります。
+
+`npm run still2rig-psd -- status demo`を実行すると、最初の`current`に今の結果が
+まとめて表示されます。動きの検査の結果が`"current": false`なら、それは前のPSDの
+結果なので、`motion-qa`をもう一度実行してください。
 
 ## セキュリティとプライバシー
 

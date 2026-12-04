@@ -311,6 +311,9 @@ Repair automatically inherits the preceding layer overrides and expression
 source, including preview status, and reports them in `inheritedOptions`. Verify
 that corrected layers and expressions remain present. Explicit source flags win;
 `--no-layer-overrides` and `--no-expressions` deliberately remove their sources.
+To judge a job's current quality, read `current` in `status JOB`. Repair
+refreshes `reports/`; a motion QA entry with `"current": false` describes an
+earlier PSD, so run `motion-qa` again before relying on it.
 Legacy repairs require every recorded file in its conventional directory. If
 inputs cannot be resolved, restore them or ask whether to remove them. Supplied
 layer overrides retain tiny highlights/ink while still applying the alpha

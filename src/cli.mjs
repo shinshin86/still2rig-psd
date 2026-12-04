@@ -362,6 +362,22 @@ function nextRepairId(root) {
   return `repair-${String((numbers.length ? Math.max(...numbers) : 0) + 1).padStart(3, '0')}`;
 }
 
+// Files that one assembly writes. reports/ always holds the set for the
+// current PSD; each repair keeps its own copy under repairs/<id>/after/reports.
+const ASSEMBLY_REPORTS = ['qa-report.json', 'psd-build.json', 'layer-inspection.json', 'layer-contact-sheet.jpg',
+  'conserved-alpha-source.json', 'adopted-eye-source.json'];
+
+function syncCurrentReports(source, destination) {
+  fs.mkdirSync(destination, { recursive: true });
+  for (const name of ASSEMBLY_REPORTS) {
+    const from = path.join(source, name);
+    const to = path.join(destination, name);
+    if (fs.existsSync(from)) fs.copyFileSync(from, to);
+    else fs.rmSync(to, { force: true });
+  }
+  return { qaReport: path.join(destination, 'qa-report.json'), contactSheet: path.join(destination, 'layer-contact-sheet.jpg') };
+}
+
 function copyResultArtifact(value, destination) {
   if (!value) return null;
   const source = path.resolve(PROJECT_ROOT, value);
@@ -553,6 +569,7 @@ function repair(jobId, options) {
   assembled.qa.psd = relativeProjectPath(currentPsd);
   writeJson(assembled.buildReportFile, assembled.build);
   writeJson(assembled.qaReportFile, assembled.qa);
+  const currentReports = syncCurrentReports(path.join(afterRoot, 'reports'), path.join(root, 'reports'));
 
   const recordedOptions = {
     layerOverrides: recordedRepairDirectory(effective['layer-overrides'], repairRoot, 'layer-overrides'),
@@ -588,6 +605,8 @@ function repair(jobId, options) {
     result: {
       ...job.result,
       ...after,
+      qaReport: relativeProjectPath(currentReports.qaReport),
+      contactSheet: relativeProjectPath(currentReports.contactSheet),
       repairs: [...(job.result.repairs || []), { repairId, createdAt, before, after, options: recordedOptions, inheritedOptions, ...(expressionProvenance ? { expressionProvenance } : {}) }],
     },
   }));
@@ -800,6 +819,8 @@ function motionQa(jobId, options) {
   if (result.status !== 0) throw new Error((result.stderr || result.stdout || 'motion QA failed to run').trim());
   const reportFile = path.join(outDir, 'motion-qa.json');
   const report = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
+  const psdSha256 = sha256File(psdFile);
+  if (!negative) writeJson(reportFile, { ...report, psdSha256 });
   if (negative) {
     const behavedAsExpected = report.pass === false && report.checks.mouthToEyesRelativeResidual === false;
     return { jobId, negativeFixture: 'shift mouth_close by +24px', expected: 'FAIL', result: report.pass ? 'PASS' : 'FAIL', behavedAsExpected, report: relativeProjectPath(reportFile), metrics: report.metrics };
@@ -811,13 +832,40 @@ function motionQa(jobId, options) {
       ...job.result,
       [resultKey]: {
         pass: report.pass,
-        psdSha256: sha256File(psdFile),
+        psdSha256,
         report: relativeProjectPath(reportFile),
         failedChecks: Object.entries(report.checks).filter(([, ok]) => !ok).map(([name]) => name),
       },
     },
   }));
   return { jobId, pass: report.pass, checks: report.checks, metrics: report.metrics, errors: report.errors || [], report: relativeProjectPath(reportFile) };
+}
+
+const MOTION_QA_KEYS = ['motionQa', 'detailMotionQa', 'conversationMotionQa', 'detailConversationMotionQa'];
+
+// Summarize the reports that belong to the current PSD before the full job
+// record, so a motion QA run on an earlier PSD is not mistaken for current.
+export function jobStatus(manifest) {
+  const result = manifest.result;
+  if (!result?.psd) return manifest;
+  const motion = Object.fromEntries(MOTION_QA_KEYS.filter((key) => result[key]).map((key) => {
+    const entry = result[key];
+    const current = entry.psdSha256 === result.psdSha256;
+    return [key, { pass: entry.pass, current, report: entry.report,
+      ...(current ? {} : { note: 'The PSD changed after this run. Run motion-qa again.' }) }];
+  }));
+  return {
+    current: {
+      psd: result.psd,
+      psdSha256: result.psdSha256,
+      productionReady: result.productionReady,
+      qaReport: result.qaReport,
+      contactSheet: result.contactSheet,
+      latestRepair: result.repairs?.at(-1)?.repairId ?? null,
+      motionQa: motion,
+    },
+    ...manifest,
+  };
 }
 
 function selfTest() {
@@ -892,7 +940,7 @@ export async function main(argv = process.argv.slice(2)) {
   } else if (command === 'import-expressions') {
     print(importExpressions(positional[0], positional[1], options), true);
   } else if (command === 'status') {
-    print(positional[0] ? loadJob(positional[0]).manifest : listJobs(), options.json);
+    print(positional[0] ? jobStatus(loadJob(positional[0]).manifest) : listJobs(), options.json);
   } else if (command === 'self-test') {
     const result = selfTest();
     print(result, true);
