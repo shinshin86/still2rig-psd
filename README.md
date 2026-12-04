@@ -328,7 +328,13 @@ npm run still2rig-psd -- motion-qa demo
 `repair` reuses the verified imported result without rerunning Colab. It backs
 up the current PSD and reports under the ignored job directory, rebuilds in an
 isolated repair directory, runs structural QA, and replaces the previewed PSD
-only after the repaired build succeeds.
+only after the repaired build succeeds. It then replaces the QA report, build
+report and contact sheet in `reports/`, so `reports/` always describes the
+current PSD. Each repair keeps its own copy under `repairs/<id>/`.
+
+Run `npm run still2rig-psd -- status demo` to see the current results first.
+Under `current`, a motion QA entry with `"current": false` was recorded for an
+earlier PSD; run `motion-qa` again.
 
 ## Security and privacy
 

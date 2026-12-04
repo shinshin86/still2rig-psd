@@ -66,7 +66,7 @@ test('verified source-conserving overrides retain faint matte coverage and rejec
   fs.writeFileSync(jobFile,JSON.stringify(job));
   ok('repair',f.id,'--layer-overrides',directory);
   const current = JSON.parse(fs.readFileSync(jobFile));
-  const output = path.join(PROJECT_ROOT,path.dirname(path.dirname(current.result.qaReport)),'processed','layers','back hair.png');
+  const output = path.join(PROJECT_ROOT,path.dirname(path.dirname(current.result.repairs.at(-1).after.qaReport)),'processed','layers','back hair.png');
   assert.deepEqual([...readPngRgba(output).data.subarray(0,4)],[70,30,10,12]);
   fs.appendFileSync(file,'changed');
   assert.match(run('repair',f.id,'--layer-overrides',directory).stderr,/Conserved overrides changed/);
@@ -581,4 +581,37 @@ test('accepts near-opaque generated alpha while rejecting lost visible ink', () 
   assert.ok(accepted.variants.eye_close.meanMatchedDiff < 6);
   python('edit_expression_fixture.py', f.requestDir, f.resultDir, 'lost-alpha');
   assert.notEqual(run('import-expressions', f.id).status, 0);
+});
+
+test('repair keeps reports/ current and status flags motion QA from an earlier PSD', () => {
+  const f = fixture();
+  const finalQa = JSON.parse(fs.readFileSync(path.join(f.root, 'reports', 'qa-report.json')));
+  ok('expression-requests', f.id);
+  python('edit_expression_fixture.py', f.requestDir, f.resultDir, 'artwork');
+  const imported = ok('import-expressions', f.id);
+  const repaired = ok('repair', f.id, '--expressions', imported.outputDir);
+  assert.notEqual(repaired.qa.productionReady, finalQa.productionReady);
+
+  const current = path.join(f.root, 'reports');
+  const history = path.join(f.root, 'repairs', 'repair-001', 'after', 'reports');
+  for (const name of ['qa-report.json', 'psd-build.json', 'layer-inspection.json', 'layer-contact-sheet.jpg']) {
+    assert.deepEqual(fs.readFileSync(path.join(current, name)), fs.readFileSync(path.join(history, name)), name);
+  }
+  const jobFile = path.join(f.root, 'job.json');
+  const job = JSON.parse(fs.readFileSync(jobFile));
+  assert.equal(job.result.qaReport, path.relative(PROJECT_ROOT, path.join(current, 'qa-report.json')));
+  assert.equal(job.result.repairs[0].after.qaReport, path.relative(PROJECT_ROOT, path.join(history, 'qa-report.json')));
+  assert.equal(JSON.parse(fs.readFileSync(path.join(current, 'qa-report.json'))).productionReady, repaired.qa.productionReady);
+
+  const report = 'motion-qa/motion-qa.json';
+  job.result.motionQa = { pass: true, psdSha256: 'earlier', report, failedChecks: [] };
+  job.result.detailMotionQa = { pass: false, psdSha256: job.result.psdSha256, report, failedChecks: ['mouthChangedPixels'] };
+  fs.writeFileSync(jobFile, JSON.stringify(job));
+  const status = ok('status', f.id);
+  assert.equal(status.current.qaReport, job.result.qaReport);
+  assert.equal(status.current.latestRepair, 'repair-001');
+  assert.equal(status.current.motionQa.motionQa.current, false);
+  assert.match(status.current.motionQa.motionQa.note, /PSD changed/);
+  assert.equal(status.current.motionQa.detailMotionQa.current, true);
+  assert.equal(status.jobId, f.id);
 });
