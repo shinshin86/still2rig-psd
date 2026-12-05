@@ -1768,6 +1768,9 @@ async function activatePsd(
     detailStatus.textContent = saved.found ? 'このPSDの設定を読み込みました。' : '';
   }
   const nextAvatar = createAvatarRuntime(kind, canvas, detection.rig);
+  // The renderer sizes the canvas to the PSD. Shape the frame to match so
+  // zooming and panning crop at its border, not partway inside it.
+  canvas.style.setProperty('--canvas-aspect', String(canvas.width / canvas.height));
   if (token !== loadToken) {
     nextAvatar.dispose();
     return;

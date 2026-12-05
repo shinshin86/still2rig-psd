@@ -37,7 +37,7 @@
       #psd-file-input:focus-visible + .file-button { outline: 3px solid #fff; outline-offset: 3px; }
       .workspace { min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 400px); }
       .stage { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 11px; padding: 24px 30px 20px; overflow: hidden; }
-      canvas { width: min(700px, 100%); max-height: calc(100vh - 184px); height: auto; aspect-ratio: 1; touch-action: none; user-select: none; cursor: grab; object-fit: contain; background: repeating-conic-gradient(#3a4050 0 25%, #252a36 0 50%) 50% / 24px 24px; border: 1px solid #667089; border-radius: 18px; box-shadow: 0 24px 60px rgb(0 0 0 / 35%); }
+      canvas { width: min(700px, 100%, calc((100vh - 184px) * var(--canvas-aspect, 1))); height: auto; aspect-ratio: var(--canvas-aspect, 1); touch-action: none; user-select: none; cursor: grab; background: repeating-conic-gradient(#3a4050 0 25%, #252a36 0 50%) 50% / 24px 24px; border: 1px solid #667089; border-radius: 18px; box-shadow: 0 24px 60px rgb(0 0 0 / 35%); }
       body[data-workspace-mode='layers'] canvas { cursor: pointer; }
       body[data-avatar-dragging='true'] canvas { cursor: grabbing; }
       body[data-avatar-ready='false'] canvas { cursor: default; }
@@ -227,7 +227,7 @@
         .app-header { grid-template-columns: 300px minmax(420px, 1fr); }
         .status-summary { grid-column: 1 / -1; grid-row: 2; }
         .workspace { grid-template-columns: minmax(0, 1fr) 380px; }
-        canvas { max-height: calc(100vh - 250px); }
+        canvas { width: min(700px, 100%, calc((100vh - 250px) * var(--canvas-aspect, 1))); }
       }
       @media (max-width: 800px) {
         body { overflow: auto; }
@@ -242,12 +242,12 @@
         #generated-psd-refresh, #generated-psd-open-folder, .file-button { min-height: 44px; }
         .workspace { grid-template-columns: 1fr; }
         .stage { min-height: min(112vw, 520px); padding: 18px 16px; }
-        canvas { width: min(100%, 520px); max-height: none; touch-action: pan-y; }
+        canvas { width: min(100%, 520px, calc(75svh * var(--canvas-aspect, 1))); touch-action: pan-y; }
         .empty-state { width: min(340px, calc(100% - 48px)); }
         .control-panel { padding: 22px 16px 38px; border-top: 1px solid #3c4355; border-left: 0; overflow: visible; }
         .preview-badges { top: 30px; left: 26px; }
         body[data-workspace-mode='layers'] .stage { position: sticky; top: 0; z-index: 4; min-height: 42svh; padding-bottom: 10px; background: #141925; }
-        body[data-workspace-mode='layers'] .stage canvas { width: min(42svh, calc(100vw - 32px)); }
+        body[data-workspace-mode='layers'] .stage canvas { width: min(calc(42svh * var(--canvas-aspect, 1)), calc(100vw - 32px)); }
         body[data-workspace-mode='layers'] .canvas-hint { display: block; max-width: 330px; }
         body[data-workspace-mode='layers'] .canvas-pick-menu { right: 16px; bottom: 14px; left: 16px !important; top: auto !important; width: auto; }
         .layer-processing-card { gap: 8px; padding: 18px 16px; }

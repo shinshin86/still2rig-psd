@@ -3,9 +3,8 @@
 // Non-square models also need native pixels to avoid CSS letterboxing.
 export async function captureModelFrame(page, canvas, cssWidth, nativeCapture) {
   const rect = await canvas.boundingBox();
-  // The UI contains portrait/landscape art inside a square CSS element.
-  // Read non-square canvases at native size to avoid letterboxing or a
-  // distorted model scale. Use the same solid QA background as screenshots.
+  // Read non-square canvases at native size so the capture stays at exact
+  // model scale. Use the same solid QA background as screenshots.
   const fixedClock = await page.evaluate(() => Boolean(globalThis.__motionQaClock));
   return nativeCapture || fixedClock ? Buffer.from(await page.evaluate(() => {
     const source = document.querySelector('#rig-canvas');
