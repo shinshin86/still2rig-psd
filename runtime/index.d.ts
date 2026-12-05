@@ -38,6 +38,9 @@ export interface PsdAvatar {
   setTrackingInput(pose: TrackingPose | null, weight: number, smoothing?: number): void;
   /** Returns false when the expression is unknown or the PSD lacks the required drawing. */
   setExpression(id: 'neutral' | 'joy' | 'shy' | 'angry' | 'sad' | 'surprised' | 'flustered' | 'unamused' | 'wink'): boolean;
+  /** Queue an angular velocity kick (clamped to ±2 radians per second) for an authored motion region ID.
+   * Returns false if the ID is unavailable, the impulse is non-finite, or the avatar has been disposed. */
+  triggerRegionImpulse(regionId: string, impulse: number): boolean;
   /** Optional synchronized lip form ranges from -1 (spread) to 1 (rounded). */
   setVoiceMouth(openness: number | null, form?: number): void;
   dispose(): void;

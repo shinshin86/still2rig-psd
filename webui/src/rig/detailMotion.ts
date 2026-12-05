@@ -42,14 +42,18 @@ function follow(s: Follower, target: number, rate: number, dt: number, reset: bo
 
 // A suspended tip crosses the resting position after a turn. Integrate the
 // damped oscillator analytically so a slower render loop cannot amplify it.
-function swing(s: Follower, target: number, dt: number, reset: boolean, damping = 6, frequency = 12,
-  attachment = target) {
-  if (reset) { s.position = target; s.velocity = 0; return 0; }
+export function advanceDampedOscillator(s: Follower, target: number, dt: number, damping: number, frequency: number) {
   const offset = s.position - target, velocity = s.velocity;
   const decay = Math.exp(-damping * dt), cos = Math.cos(frequency * dt), sin = Math.sin(frequency * dt);
   const next = decay * (offset * cos + (velocity + damping * offset) * sin / frequency);
   s.velocity = decay * (velocity * cos - (damping * velocity + (frequency ** 2 + damping ** 2) * offset) * sin / frequency);
   s.position = target + next;
+}
+
+function swing(s: Follower, target: number, dt: number, reset: boolean, damping = 6, frequency = 12,
+  attachment = target) {
+  if (reset) { s.position = target; s.velocity = 0; return 0; }
+  advanceDampedOscillator(s, target, dt, damping, frequency);
   return Math.tanh((s.position - attachment) * 2);
 }
 export function sampleDetailMotion(state: DetailState, dt: number, head: number, torso: number,

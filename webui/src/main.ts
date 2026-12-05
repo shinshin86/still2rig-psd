@@ -514,6 +514,7 @@ function advanceExpression(now: number): void {
 }
 function syncExpressionSelection(id: string | null): void {
   selectedExpressionId = id;
+  avatar?.setActiveExpression(id ?? 'neutral');
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-expression-preset]')) {
     button.setAttribute('aria-pressed', String(button.dataset.expressionPreset === id));
   }
@@ -1552,6 +1553,7 @@ function selectRuntime(kind: AvatarRuntimeKind): void {
   next.setTrackingInput(liveInput, liveWeight);
   next.setVoiceMouth(voiceMouth);
   if (selectedExpressionId) next.setEyeExpressionTarget(expressionPresetValues(selectedExpressionId, avatarParts));
+  next.setActiveExpression(selectedExpressionId ?? 'neutral');
   next.setAnimationState(pose);
   setCameraConflicts(cameraActive);
   detailStatus.textContent = '';
@@ -1786,6 +1788,7 @@ async function activatePsd(
   cameraControls?.stop();
   voiceControls?.stop();
   avatar = nextAvatar;
+  avatar.setActiveExpression(selectedExpressionId ?? 'neutral');
   activeRig = detection.rig;
   syncRuntimeControls(kind);
   avatarParts = new Set(detection.summary.partsFound);
