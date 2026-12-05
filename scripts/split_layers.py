@@ -7,7 +7,7 @@ from split_common import bounds, mask, dilate, erode, row_fill, largest_componen
 ORDER = ['back hair','topwear','neck','ears','face','eyewhite','irides','eyelash','eyebrow','nose','facedetail','mouth','eyewear','front hair','headwear']
 
 
-def foreground_mask(rgb, landmarks=None):
+def backdrop(rgb):
     w,h=rgb.size; pixels=rgb.load()
     border=[pixels[x,y] for x in range(0,w,max(1,w//64)) for y in (0,h-1)] + [pixels[x,y] for y in range(0,h,max(1,h//64)) for x in (0,w-1)]
     # The largest border colour bin describes the backdrop, even when clothing touches the bottom.
@@ -16,6 +16,68 @@ def foreground_mask(rgb, landmarks=None):
     sample=[p for p in border if tuple(v//8 for v in p)==key]
     bg=tuple(sorted(p[c] for p in sample)[len(sample)//2] for c in range(3))
     tolerance=max(3,max(max(abs(p[c]-bg[c]) for c in range(3)) for p in sample)+2)
+    return bg,tolerance
+
+
+def declared_background_gaps(rgb, landmarks, strict=False):
+    """Backdrop enclosed by the character, such as the gap between the legs.
+
+    White garments below the collar look like backdrop, so only regions the
+    landmarks declare with a point are removed. Each region is the
+    backdrop-coloured area connected to its point, grown up to 3 pixels into
+    anti-aliased near-backdrop pixels so it never joins the outer backdrop.
+    """
+    gaps=Image.new('L',rgb.size)
+    seeds=(landmarks or {}).get('backgroundGaps',[])
+    if not seeds:return gaps
+    bg,tolerance=backdrop(rgb)
+    distance=[max(abs(p[c]-bg[c]) for c in range(3)) for p in rgb.getdata()]
+    region=Image.new('L',rgb.size);region.putdata([255 if d<=tolerance else 0 for d in distance])
+    for x,y in seeds:
+        seed=(round(x),round(y))
+        if region.getpixel(seed)==0:
+            if strict:raise ValueError(f'背景のすき間の点 {list(seed)} が背景色ではありません。すき間の中を指定してください。')
+            continue
+        if region.getpixel(seed)==255:ImageDraw.floodfill(region,seed,128)
+    gaps=region.point(lambda v:255 if v==128 else 0)
+    near=Image.new('L',rgb.size);near.putdata([255 if d<=16 else 0 for d in distance])
+    return ImageChops.lighter(gaps,ImageChops.multiply(dilate(gaps,3),near))
+
+
+def background_gap_candidates(rgb, landmarks, minimum_pixels=200):
+    """Undeclared backdrop-coloured regions enclosed below the collar.
+
+    These are kept because they may be white garments. The landmark preview
+    lists them so a person can declare the real gaps with backgroundGaps.
+    """
+    bg,tolerance=backdrop(rgb)
+    region=Image.new('L',rgb.size);region.putdata([255 if max(abs(p[c]-bg[c]) for c in range(3))<=tolerance else 0 for p in rgb.getdata()])
+    w,h=rgb.size
+    for x in range(w):
+        for y in (0,h-1):
+            if region.getpixel((x,y))==255:ImageDraw.floodfill(region,(x,y),0)
+    for y in range(h):
+        for x in (0,w-1):
+            if region.getpixel((x,y))==255:ImageDraw.floodfill(region,(x,y),0)
+    region=ImageChops.subtract(region,declared_background_gaps(rgb,landmarks))
+    top=min(p[1] for p in landmarks['collar'])
+    candidates=[]
+    while True:
+        start=region.tobytes().find(255)
+        if start<0:break
+        point=(start%w,start//w)
+        ImageDraw.floodfill(region,point,1)
+        component=region.point(lambda v:255 if v==1 else 0)
+        ImageDraw.floodfill(region,point,2)
+        count=component.histogram()[255];box=list(component.getbbox())
+        if count>=minimum_pixels and box[3]>top:
+            candidates.append({'point':list(point),'box':[box[0],box[1],box[2]-1,box[3]-1],'pixels':count})
+    return sorted(candidates,key=lambda c:-c['pixels'])
+
+
+def foreground_mask(rgb, landmarks=None):
+    w,h=rgb.size
+    bg,tolerance=backdrop(rgb)
     binary=Image.new('L',rgb.size)
     binary.putdata([0 if max(abs(p[c]-bg[c]) for c in range(3))<=tolerance else 255 for p in rgb.getdata()])
     for x in range(w):
@@ -39,7 +101,10 @@ def foreground_mask(rgb, landmarks=None):
         for i,(color,keep) in enumerate(zip(rgb.getdata(),protected.tobytes())):
             if not keep and max(abs(color[c]-bg[c]) for c in range(3))<=tolerance: data[i]=0
         foreground=Image.frombytes('L',rgb.size,bytes(data))
-    return foreground,{'rgb':bg,'tolerance':tolerance,'closedGapsUseSourceLandmarks':landmarks is not None}
+    gaps=declared_background_gaps(rgb,landmarks)
+    foreground=ImageChops.subtract(foreground,gaps)
+    return foreground,{'rgb':bg,'tolerance':tolerance,'closedGapsUseSourceLandmarks':landmarks is not None,
+                       'declaredBackgroundGapPixels':gaps.histogram()[255]}
 
 
 def local_skin_field(rgb, skin, radius):
@@ -78,7 +143,7 @@ def move_shadows(source, face, front, skin_field, shadow_mask):
 def split_visible(source, lm, difference=None):
     rgb=source.convert('RGB'); size=rgb.size; w,h=size
     fg,bg=foreground_mask(rgb,lm)
-    source=unmatte_white(rgb,fg)
+    source=unmatte_white(rgb,fg,open_gaps=declared_background_gaps(rgb,lm))
     distance=lm['eyes'][1]['center'][0]-lm['eyes'][0]['center'][0]
     eye_y=sum(e['center'][1] for e in lm['eyes'])/2; chin=lm['chin']; part=lm['hairPart']
     left=round(lm['ears'][0]['center'][0]); right=round(lm['ears'][1]['center'][0])

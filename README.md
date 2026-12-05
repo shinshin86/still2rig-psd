@@ -68,7 +68,8 @@ the layers by comparing those drawings with your image.
   image with Codex image generation."
 
 Codex marks a few points by eye (eyes, brows, ears, mouth, nose, chin, hair
-part, bang tips, collar, and a box for glasses or a hat). It then generates the
+part, bang tips, collar, a box for glasses or a hat, and any background showing
+between the legs or between an arm and the body). It then generates the
 images the split needs, one at a time:
 
 1. The image with the front hair, glasses and hats removed
