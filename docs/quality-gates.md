@@ -241,11 +241,17 @@ area than a shallow lip line. Floors of 20 pixels width, 12 height and 150 visib
 pixels keep small previews usable. Closed-mouth line and bright-fill checks
 still apply. The mouth request mask uses the same opening limits plus a boundary
 margin and extra space below the lips; its bounds and limits are in `requests.json`.
+On a small face that mask can reach the chin, so import takes mouth artwork
+only from the opaque face at least 4 pixels inside its edge. A slightly redrawn
+chin outline is never counted as part of the mouth.
 
 `repair` records its effective override/expression options and inherits both
 the preceding layer overrides and expression source, including preview status.
 Explicit directories take precedence; `--no-layer-overrides` and
 `--no-expressions` deliberately remove their respective sources.
+To fix only some layers, copy the `split-rig-layers` output and replace those
+files. Layers whose files are byte-identical to that output keep their faint
+edge coverage; replaced layers drop alpha below the cleanup threshold.
 `inheritedOptions` identifies the reused sources. Legacy records require all
 recorded inputs in their conventional directories; unresolved inputs stop
 repair. Supplied layer overrides retain tiny components, including highlights
