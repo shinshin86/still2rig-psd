@@ -21,10 +21,12 @@ export const loadAvatar: typeof LoadAvatar = async (canvas, psd) => {
       if (!expressionPresets.some(item => item.id === id) || !expressionPresetAvailability(id, parts).available) return false;
       const values = expressionPresetValues(id, parts);
       Object.assign(profile.parameters, values);
+      avatar.setActiveExpression(id);
       avatar.setEyeExpressionTarget(values);
       avatar.setMotionProfile(profile);
       return true;
     },
+    triggerRegionImpulse: avatar.triggerRegionImpulse,
     setMotionStyle(settings) {
       for (const key of ['poseResponse', 'poseStrength', 'secondarySettling'] as const) {
         const value = settings[key];

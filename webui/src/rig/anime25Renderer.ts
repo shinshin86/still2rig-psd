@@ -5,7 +5,8 @@ import { measureBody, nearestMount, projectJoint, solveBodyPose, turnAllowance }
 import { advanceShoulders, shoulderWeights } from './shoulderTurn.mjs';
 import { ExtendedAvatarMotion } from './extendedAvatarMotion';
 import { advanceHairFollower, createHairFollower, type HairFollower } from './hairFollowThrough';
-import { createRegionSurface, projectRegionSurface, moveRegions, type RegionBindings } from './regionMotion';
+import { clampRegionImpulse, createRegionSurface, projectRegionSurface, moveRegions,
+  type MoveRegionsOptions, type RegionBindings } from './regionMotion';
 import { findHangingHeadwear, type Pendant } from './hangingHeadwear.mjs';
 import { createGarmentWeightField } from './garmentWeights.mjs';
 import { distanceToPaint } from './garmentContact';
@@ -119,6 +120,8 @@ interface RenderLayer extends Anime25RigLayer {
   };
   base: Float32Array;
   cur: Float32Array;
+  nx: number;
+  ny: number;
   uv: Float32Array;
   indices: Uint16Array;
   bn: string;
@@ -154,6 +157,8 @@ interface AnimationState extends Partial<ReturnType<ExtendedAvatarMotion['snapsh
   shoulderState?: { turn: number; velocity: number };
   mountStates?: DetailState[];
   regionStates?: Map<string, RegionBindings[number]['state'][]>;
+  activeExpression?: string;
+  regionImpulses?: Map<string, number>;
   breezePhase: number;
   eyeSlots?: Record<'L'|'R', EyeDrawingSnapshot>;
   eyeDrawings?: Record<'L' | 'R', EyeDrawing>;
@@ -182,6 +187,8 @@ export interface Anime25RigAvatar {
   setFaceInspectionCapture: (enabled: boolean) => void;
   getFaceInspectionFrame: () => { width: number; height: number; data: Uint8ClampedArray } | null;
   setEyeExpressionTarget: (values: Partial<PsdMotionParameters> | null) => void;
+  setActiveExpression: (id: string) => void;
+  triggerRegionImpulse: (regionId: string, impulse: number) => boolean;
   getDrawingState: () => { eyes: Record<'L'|'R', EyeDrawingFrame & { drawing: EyeDrawing; open: number }>; layers: { name: string; side: string; drawing: string; alpha: number }[] };
   setVoiceMouth: (value: number | null, form?: number) => void;
   getMouthState: () => MouthFrame & { visibleDrawings: number };
@@ -539,6 +546,8 @@ function createRenderLayer(
 
   const typedIndices = new Uint16Array(indices);
   layer.base = base;
+  layer.nx = nx;
+  layer.ny = ny;
   if (authored?.length) layer.surface = createRegionSurface(authored, base, nx, ny, layer.img, canvasHeight);
   const part = layer.detailPart;
   if (motion && (part === 'shirt' || part === 'skirt' || layer.bn === 'sleeve')) {
@@ -784,6 +793,26 @@ function createRenderer(
   const layers = rig.layers
     .map((layer) => createRenderLayer(gl, layer, canvasWidth, canvasHeight, anchors, motion))
     .filter((layer): layer is RenderLayer => Boolean(layer));
+  const regionIds = motion ? new Set<string>() : undefined;
+  let hostLayers: Map<string, RenderLayer> | undefined;
+  let regionOptions: MoveRegionsOptions | undefined;
+  if (motion) for (const layer of layers) {
+    if (!layer.surface) continue;
+    regionOptions ??= { activeExpression: 'neutral' };
+    for (const binding of layer.surface.regions) {
+      const { id } = binding.region;
+      if (id !== undefined) regionIds!.add(id);
+      const followLayer = binding.attachment?.followLayer;
+      if (followLayer === undefined || hostLayers?.has(followLayer)) continue;
+      const host = layers.find(candidate => candidate.name === followLayer);
+      if (host) (hostLayers ??= new Map()).set(followLayer, host);
+    }
+  }
+  const regionImpulses = regionIds?.size ? new Map<string, number>() : undefined;
+  if (regionOptions) {
+    regionOptions.impulses = regionImpulses;
+    regionOptions.hostMeshes = hostLayers;
+  }
   for (const layer of layers) {
     const front = isFrontArmLayer(layer.bn);
     if (!front && !isArmLayer(layer.bn)) continue;
@@ -1863,6 +1892,12 @@ function createRenderer(
     return params;
   }
 
+  function deformLayer(layer: RenderLayer, params: MotionParams) {
+    deform(layer, params);
+    if (weightSupport?.stance) groundStandingLegs(layer.cur, layer.base, weightSupport, layer);
+    if (weightSupport && params.weightShift) applyWeightShift(layer.cur, weightSupport, params.weightShift);
+  }
+
   function tick(now: number) {
     if (disposed) return;
     animationFrame = requestAnimationFrame(tick);
@@ -1878,6 +1913,10 @@ function createRenderer(
       advancePose(now - (steps - step) * dt * 1000, dt, profile, base);
     }
     const params = advancePose(now, dt, profile, base);
+
+    if (regionOptions) regionOptions.idleActive = motionEnabled && profile.automation.idle;
+    // Attachments sample the host's current coarse pose, independent of paint order.
+    if (hostLayers) for (const layer of hostLayers.values()) deformLayer(layer, params);
 
     gl.viewport(0, 0, canvasWidth, canvasHeight);
     gl.clearColor(0, 0, 0, 0);
@@ -1905,14 +1944,13 @@ function createRenderer(
       ) {
         continue;
       }
-      deform(layer, params);
-      if (weightSupport?.stance) groundStandingLegs(layer.cur, layer.base, weightSupport, layer);
-      if (weightSupport && params.weightShift) applyWeightShift(layer.cur, weightSupport, params.weightShift);
+      if (hostLayers?.get(layer.name) !== layer) deformLayer(layer, params);
       const mesh = layer.surface ?? layer;
       if (layer.surface) {
         projectRegionSurface(layer.surface, layer.cur);
         moveRegions(layer.surface, elapsed, regionPhysics, params.detailAccessory,
-          params.detailSkirt, params.detailClothLag, 2 ** ((params.secondarySettling - .5) * 1.7), params.detailOrnamentRoot, params.body);
+          params.detailSkirt, params.detailClothLag, 2 ** ((params.secondarySettling - .5) * 1.7), params.detailOrnamentRoot, params.body,
+          regionOptions);
       }
       const sampledMouth=Boolean(mouthFramebuffer&&layer.bn.startsWith('mouth_'));
       if(sampledMouth) {
@@ -1986,6 +2024,7 @@ function createRenderer(
       }
     }
 
+    regionImpulses?.clear();
     fpsFrames += 1;
     if (now - fpsStart > 500) {
       averageFps = Math.round((fpsFrames * 1000) / (now - fpsStart));
@@ -2143,6 +2182,15 @@ function createRenderer(
         eyeSlots[side].requestFrame({...drawnShape(values,side),smile,wink:hasEyeSmile[side]?0:wink});
       }
     },
+    setActiveExpression(id) {
+      if (regionOptions) regionOptions.activeExpression = id;
+    },
+    triggerRegionImpulse(regionId, impulse) {
+      if (disposed || !regionImpulses || !regionIds?.has(regionId) || !Number.isFinite(impulse)) return false;
+      const pending = regionImpulses.get(regionId) ?? 0;
+      regionImpulses.set(regionId, clampRegionImpulse(pending + clampRegionImpulse(impulse)));
+      return true;
+    },
     getDrawingState() { return { eyes: {L:{...eyeFrames.L,drawing:eyeDrawings.L,open:current.eyeOpenL},R:{...eyeFrames.R,drawing:eyeDrawings.R,open:current.eyeOpenR}}, layers: drawingLayers.map(layer => ({ ...layer })) }; },
     getAverageFps() {
       return averageFps;
@@ -2169,7 +2217,10 @@ function createRenderer(
     },
     getAnimationState() {
       const regionStates = new Map(layers.filter(l => l.surface).map(l => [l.name, l.surface!.regions.map(b => structuredClone(b.state))]));
-      return { ...motion?.snapshot(), regionStates, shoulderState: { ...shoulderState }, mountStates: mounts.map(mount => structuredClone(mount.state)), speechWidth, current: { ...current }, breezePhase, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
+      return { ...motion?.snapshot(), regionStates,
+        ...(regionOptions ? { activeExpression: regionOptions.activeExpression } : {}),
+        ...(regionImpulses?.size ? { regionImpulses: new Map(regionImpulses) } : {}),
+        shoulderState: { ...shoulderState }, mountStates: mounts.map(mount => structuredClone(mount.state)), speechWidth, current: { ...current }, breezePhase, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
         eyeSlots:{L:eyeSlots.L.getSnapshot(),R:eyeSlots.R.getSnapshot()},
         randomTarget: { ...randomTarget }, bounce: { ...bounce }, idle: structuredClone(idle),
         armSprings: new Map(layers.filter(l => l.arm).map(l => [l.name, { ...l.arm!.spring }])), armPose: { ...armPose },
@@ -2182,6 +2233,11 @@ function createRenderer(
       for (const layer of layers) {
         const saved = state.regionStates?.get(layer.name);
         layer.surface?.regions.forEach((b, i) => { if (saved?.[i]) b.state = structuredClone(saved[i]); });
+      }
+      if (regionOptions && state.activeExpression !== undefined) regionOptions.activeExpression = state.activeExpression;
+      regionImpulses?.clear();
+      for (const [id, impulse] of state.regionImpulses ?? []) {
+        if (regionIds?.has(id)) regionImpulses?.set(id, impulse);
       }
       breezePhase = state.breezePhase ?? breezePhase;
       if(state.mouthSelection)mouthController.setState(state.mouthSelection);

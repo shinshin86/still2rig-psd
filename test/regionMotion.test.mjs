@@ -163,3 +163,210 @@ test('a waist bow keeps its knot on the garment while its loops and tail respond
   moveRegions(mesh, 1/60, 1, 0, 1, .6, 1, 0, -1);
   assert.deepEqual(mesh.cur, mesh.reference);
 });
+
+const fineRegion = { layer: 'headwear', material: 'tuft', pivot: [50, 50], tip: [50, 74],
+  outline: [[4, 4], [96, 4], [96, 96], [4, 96]], feather: 4 };
+const createFineSurface = (...regions) => createRegionSurface(regions, base, 1, 1);
+const isolatedPaint = { width: 100, height: 100, data: new Uint8ClampedArray(100 * 100 * 4) };
+for (let y = 27; y <= 73; y++) for (let x = 27; x <= 73; x++) isolatedPaint.data[(100 * y + x) * 4 + 3] = 255;
+const createIsolatedSurface = region => createRegionSurface([region], base, 1, 1, isolatedPaint);
+
+function vertex(mesh, x, y) {
+  const i = mesh.base.findIndex((v, n) => n % 2 === 0 && Math.abs(v - x) < .001 && Math.abs(mesh.base[n + 1] - y) < .001);
+  assert.ok(i >= 0, `mesh vertex at ${x},${y}`);
+  return i;
+}
+
+function distance(mesh, a, b) {
+  return Math.hypot(mesh.cur[b] - mesh.cur[a], mesh.cur[b + 1] - mesh.cur[a + 1]);
+}
+
+function frame(mesh, dt, options, coarse = base, strength = 1) {
+  projectRegionSurface(mesh, coarse);
+  moveRegions(mesh, dt, strength, 1, 1, .5, 1, 0, 0, options);
+}
+
+function near(actual, expected, tolerance = .002) {
+  assert.ok(Math.abs(actual - expected) <= tolerance, `expected ${actual} within ${tolerance} of ${expected}`);
+}
+
+function translated(x, y) {
+  return base.map((value, i) => value + (i % 2 ? y : x));
+}
+
+test('a motion-driven tuft rotates a loop radially, including the side behind its pivot', () => {
+  const mesh = createIsolatedSurface({ ...fineRegion, physics: { bounce: 0 } });
+  const indices = [[70, 50], [50, 70], [30, 50], [50, 30]].map(p => vertex(mesh, ...p));
+  frame(mesh, 1 / 60);
+  frame(mesh, 1 / 60, undefined, translated(5, 0));
+  assert.ok(Math.abs(mesh.cur[indices[3]] - 55) > .5);
+  for (let i = 0; i < indices.length; i++) {
+    near(distance(mesh, indices[i], indices[(i + 1) % 4]), Math.hypot(20, 20));
+  }
+});
+
+test('vertical motion stretches a tuft along its axis, narrows it across the axis and then settles', () => {
+  function bounceAt(fps, bounce) {
+    const mesh = createFineSurface({ ...fineRegion, physics: { bounce } });
+    const pivot = vertex(mesh, 50, 50), along = vertex(mesh, 50, 70), across = vertex(mesh, 70, 50);
+    const sizes = [];
+    for (let i = 0; i <= fps * 3; i++) {
+      const time = i / fps;
+      const y = 6 * (1 - Math.cos(Math.PI * Math.min(1, time / .5)));
+      frame(mesh, 1 / fps, undefined, translated(0, y));
+      if (i % (fps / 30) === 0) sizes.push([distance(mesh, pivot, along), distance(mesh, pivot, across)]);
+    }
+    return sizes;
+  }
+  const at30 = bounceAt(30, 1), at60 = bounceAt(60, 1), at120 = bounceAt(120, 1);
+  assert.ok(at60.some(([a, b]) => a > 20.2 && b < 19.9));
+  assert.ok(at60.some(([a, b]) => a < 19.8 && b > 20.1));
+  for (const [i, [a, b]] of at60.entries()) {
+    near(a - 20, 2 * (20 - b));
+    near(a, at30[i][0], .19);
+    near(a, at120[i][0], .14);
+  }
+  at60.at(-1).forEach(size => near(size, 20));
+  bounceAt(60, 0).flat().forEach(size => near(size, 20));
+});
+
+test('a rigid pin rotates and bobs without changing distances between interior points', () => {
+  const mesh = createFineSurface({ ...fineRegion, material: 'rigid', id: 'pin' });
+  const pivot = vertex(mesh, 50, 50), tip = vertex(mesh, 50, 70), side = vertex(mesh, 70, 50);
+  frame(mesh, 1 / 60);
+  let bob = 0, rotation = 0;
+  for (let i = 0; i < 180; i++) {
+    const lift = Math.min(i / 20, 1) * 8;
+    frame(mesh, 1 / 60, i === 1 ? { impulses: new Map([['pin', 2]]) } : undefined, translated(0, lift));
+    bob = Math.max(bob, Math.abs(mesh.cur[pivot + 1] - 50 - lift));
+    rotation = Math.max(rotation, Math.abs(mesh.cur[tip] - 50));
+    near(distance(mesh, pivot, tip), 20);
+    near(distance(mesh, tip, side), Math.hypot(20, 20));
+  }
+  assert.ok(bob > .1 && rotation > .5);
+  near(mesh.cur[pivot + 1], 58);
+  near(mesh.cur[tip], 50);
+});
+
+test('a stiff chain swings around its pivot as one pendulum', () => {
+  const chain = { ...fineRegion, material: 'chain', stiff: true, id: 'pendant' };
+  const mesh = createFineSurface(chain);
+  const center = vertex(mesh, 50, 50), above = vertex(mesh, 50, 40), below = vertex(mesh, 50, 70);
+  frame(mesh, 1 / 60);
+  frame(mesh, 1 / 10, { impulses: new Map([['pendant', 2]]) });
+  near(mesh.cur[center], 50);
+  near(mesh.cur[center + 1], 50);
+  assert.ok(Math.abs(mesh.cur[below] - 50) > 1);
+  near(mesh.cur[below] - 50, -2 * (mesh.cur[above] - 50));
+  near(distance(mesh, above, below), 30);
+});
+
+test('plate, stand and hang attachments use the same current host anchor with different local frames', () => {
+  const angle = .35, cos = Math.cos(angle), sin = Math.sin(angle);
+  const hostBase = new Float32Array([20, 10, 80, 10, 20, 70, 80, 70]);
+  const a = [80, 70];
+  const transform = (x, y) => [cos * .55 * x - sin * 1.30 * y + 12, sin * .55 * x + cos * 1.30 * y - 7];
+  const host = { base: hostBase, cur: new Float32Array(8), nx: 1, ny: 1 };
+  for (let i = 0; i < hostBase.length; i += 2) host.cur.set(transform(hostBase[i], hostBase[i + 1]), i);
+  const [px, py] = transform(...a);
+  const hostMeshes = new Map([['front hair', host]]);
+  for (const mode of ['plate', 'stand', 'hang']) {
+    const mesh = createFineSurface({ ...fineRegion, material: 'rigid',
+      attachment: { mode, followLayer: 'front hair', anchor: a } });
+    const c = vertex(mesh, 80, 70), top = vertex(mesh, 80, 50), edge = vertex(mesh, 4, 50);
+    frame(mesh, 1 / 60, { hostMeshes }, base, 0);
+    near(mesh.cur[c], px);
+    near(mesh.cur[c + 1], py);
+    const scale = mode === 'plate' ? 1.30 : 1;
+    near(mesh.cur[top], px + (mode === 'hang' ? 0 : 20 * sin * scale));
+    near(mesh.cur[top + 1], py - 20 * (mode === 'hang' ? 1 : cos) * scale);
+    near(mesh.cur[edge], 4);
+    for (let i = 0; i < host.cur.length; i += 2) host.cur[i] += 5;
+    frame(mesh, 1 / 60, { hostMeshes }, base, 0);
+    near(mesh.cur[c], px + 5);
+    for (let i = 0; i < host.cur.length; i += 2) host.cur[i] -= 5;
+    frame(mesh, 1 / 60, undefined, translated(3, -2), 0);
+    near(mesh.cur[c], 83);
+    near(mesh.cur[top + 1], 48);
+  }
+});
+
+test('a plate inherits affine shear from its own layer and feathers into adjoining paint', () => {
+  const mesh = createFineSurface({ ...fineRegion, attachment: { mode: 'plate' } });
+  const skewed = base.map((value, i) => i % 2 ? value : value + .25 * base[i + 1]);
+  frame(mesh, 1 / 60, undefined, skewed, 0);
+  mesh.cur.forEach((value, i) => near(value, mesh.reference[i]));
+  const hostMeshes = new Map([['front hair', { base, cur: translated(8, 0), nx: 1, ny: 1 }]]);
+  const attached = createFineSurface({ ...fineRegion, attachment: { mode: 'plate', followLayer: 'front hair' } });
+  frame(attached, 1 / 60, { hostMeshes }, base, 0);
+  near(attached.cur[vertex(attached, 4, 50)], 4);
+  near(attached.cur[vertex(attached, 6, 50)], 10);
+  near(attached.cur[vertex(attached, 8, 50)], 16);
+});
+
+test('a mapped expression eases to its angle and returns to rest on neutral or an unmapped expression', () => {
+  const mesh = createIsolatedSurface({ ...fineRegion, expressionAngles: { joy: .36, neutral: .7 } });
+  const i = vertex(mesh, 50, 70);
+  frame(mesh, 1 / 60, { activeExpression: 'neutral' });
+  near(mesh.cur[i], 50);
+  frame(mesh, 1 / 60, { activeExpression: 'joy' });
+  assert.ok(mesh.cur[i] < 50 && mesh.cur[i] > 49.5);
+  for (let n = 0; n < 180; n++) frame(mesh, 1 / 60, { activeExpression: 'joy' });
+  const restingAngle = Math.atan2(50 - mesh.cur[i], mesh.cur[i + 1] - 50);
+  near(restingAngle, .36, .025);
+  frame(mesh, 1 / 60, { activeExpression: 'sad' });
+  assert.ok(mesh.cur[i] < 45);
+  for (let n = 0; n < 180; n++) frame(mesh, 1 / 60, { activeExpression: 'neutral' });
+  near(mesh.cur[i], 50);
+});
+
+test('seeded idle pulses preserve their timing across frame rates, pauses and cloned animation state', () => {
+  const twitch = { ...fineRegion, id: 'ear', idleTwitch: { minInterval: .5, maxInterval: .8, impulse: -2, count: 2, gap: .13 } };
+  function simulate(fps) {
+    const mesh = createIsolatedSurface(twitch);
+    const paused = createIsolatedSurface(twitch);
+    const i = vertex(mesh, 50, 70);
+    const angles = [];
+    for (let n = 0; n < fps * 2; n++) {
+      frame(mesh, 1 / fps, { idleActive: false });
+      near(mesh.cur[i], 50);
+    }
+    for (let n = 1; n <= fps * 2; n++) {
+      frame(mesh, 1 / fps, { idleActive: true });
+      if (n === fps) paused.regions[0].state = structuredClone(mesh.regions[0].state);
+      if (n > fps) {
+        frame(paused, 1 / fps, { idleActive: true });
+        assert.deepEqual(paused.cur, mesh.cur);
+      }
+      if (n % (fps / 30) === 0) angles.push(mesh.cur[i]);
+    }
+    return angles;
+  }
+  const at30 = simulate(30), at60 = simulate(60), at120 = simulate(120);
+  assert.ok(at60.slice(0, 14).every(x => Math.abs(x - 50) < .002));
+  assert.ok(at60.some(x => x > 53));
+  for (const [i, x] of at30.entries()) {
+    near(x, at60[i]);
+    near(x, at120[i]);
+  }
+});
+
+test('programmatic impulses move only the requested region and settle when the kick is consumed', () => {
+  const left = { ...fineRegion, id: 'left', pivot: [25, 50], tip: [25, 74],
+    outline: [[4, 4], [48, 4], [48, 96], [4, 96]] };
+  const right = { ...fineRegion, id: 'right', pivot: [75, 50], tip: [75, 74],
+    outline: [[52, 4], [96, 4], [96, 96], [52, 96]] };
+  const mesh = createFineSurface(left, right);
+  const a = vertex(mesh, 24, 70), b = vertex(mesh, 76, 70);
+  frame(mesh, 1 / 60, { impulses: new Map([['missing', 1], ['right', NaN]]) });
+  assert.deepEqual(mesh.cur, mesh.reference);
+  frame(mesh, 1 / 10, { impulses: new Map([['left', 10]]) });
+  assert.ok(mesh.cur[a] < 23.5, `target vertex moved to ${mesh.cur[a]}`);
+  const clamped = createFineSurface(left, right);
+  frame(clamped, 1 / 60);
+  frame(clamped, 1 / 10, { impulses: new Map([['left', 2]]) });
+  assert.deepEqual(mesh.cur, clamped.cur);
+  near(mesh.cur[b], 76);
+  for (let n = 0; n < 180; n++) frame(mesh, 1 / 60);
+  near(mesh.cur[a], 24);
+});
