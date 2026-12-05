@@ -61,8 +61,14 @@ generated image or write a per-image fix script.
    Add `accessories: [{layer: "eyewear" | "headwear", box}]` for glasses and
    hats; put other props in the nearest layer from `configs/layer-map.json`,
    and ask before adding a layer.
+   Add `backgroundGaps: [[x, y], ...]` for backdrop enclosed below the collar,
+   such as between the legs or between an arm and the body. Each point marks
+   one gap; white garments are never removed without a point.
 2. Run `split-landmarks <job> --landmarks FILE`, then open `R/split/landmarks.png`
-   and check every mark before continuing.
+   and check every mark before continuing. Orange `gap?` boxes are enclosed
+   backdrop-coloured regions that will stay opaque. Declare the real gaps and
+   run the command again; leave white garments undeclared. Declared gaps
+   appear tinted blue.
 3. Run `split-auto <job>`. It prepares the first request in
    `R/split/requests/without-front-hair/`. Check that the square crop does not
    cut through hair tips.

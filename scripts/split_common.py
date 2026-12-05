@@ -25,7 +25,7 @@ def dump(file, value):
 
 
 def validate_landmarks(data, size, accessory_names=()):
-    allowed = {"schemaVersion", "canvas", "eyes", "brows", "mouth", "nose", "chin", "hairPart", "bangTips", "collar", "ears", "accessories"}
+    allowed = {"schemaVersion", "canvas", "eyes", "brows", "mouth", "nose", "chin", "hairPart", "bangTips", "collar", "ears", "accessories", "backgroundGaps"}
     if not isinstance(data, dict) or set(data) - allowed or data.get("schemaVersion") != 1 or data.get("canvas") != list(size):
         raise ValueError("目印の形式または画像サイズが一致しません。schemaVersion=1 と canvas を確認してください。")
     w, h = size
@@ -66,6 +66,10 @@ def validate_landmarks(data, size, accessory_names=()):
         if not isinstance(item, dict) or set(item) != {"layer", "box"} or item["layer"] not in accessory_names:
             raise ValueError("未対応の小物レイヤーです。レイヤー定義の追加方法を先に相談してください。")
         box(item["box"])
+    gaps = data.get("backgroundGaps", [])
+    if not isinstance(gaps, list) or len(gaps) > 16:
+        raise ValueError("背景のすき間の点が不正です。16個までの [x, y] で指定してください。")
+    for p in gaps: point(p)
     return data
 
 
@@ -204,7 +208,7 @@ def darkest_path(rgb, hair, inner, side, start_y, stop_y, start_x=None):
     return list(reversed(result))
 
 
-def unmatte_white(rgb, foreground, edge_width=2, fallback_colours=None, enclosed_gaps=False):
+def unmatte_white(rgb, foreground, edge_width=2, fallback_colours=None, enclosed_gaps=False, open_gaps=None):
     """Recover white-matte coverage without changing foreground support."""
     # Only background connected to the canvas border defines a white matte.
     # Closed gaps inside the character must not make neighbouring face/hair
@@ -212,6 +216,9 @@ def unmatte_white(rgb, foreground, edge_width=2, fallback_colours=None, enclosed
     # Hair-only callers can include background gaps enclosed by strands. Other
     # materials retain opaque internal boundaries (eyes, garment whites, etc.).
     exterior_support = foreground if enclosed_gaps else fill_enclosed(foreground)
+    if open_gaps is not None:
+        # Declared background gaps are backdrop, so their edges are unmatted too.
+        exterior_support = ImageChops.subtract(exterior_support, open_gaps)
     edge = ImageChops.multiply(foreground, ImageChops.subtract(
         exterior_support, erode(exterior_support,edge_width)))
     solid = erode(foreground,edge_width+1)

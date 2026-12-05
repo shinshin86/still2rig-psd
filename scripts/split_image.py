@@ -10,7 +10,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw
 from expression_requests_common import file_hash
 from split_common import dump, validate_landmarks, bounds, square_pad, square_unpad, dilate, erode, colour_distance, fill_enclosed
-from split_layers import split_visible, conserve_visible_pixels, ORDER
+from split_layers import split_visible, conserve_visible_pixels, ORDER, declared_background_gaps, background_gap_candidates
 from inspect_layers import make_contact_sheet
 
 
@@ -24,6 +24,12 @@ def landmark_overlay(source,lm):
         items=[lm[name]] if name in ('chin','hairPart') else lm[name]
         for x,y in items: draw.ellipse((x-4,y-4,x+4,y+4),fill=(220,0,170)); draw.text((x+5,y),name,fill=(160,0,100))
     for item in lm.get('accessories',[]): draw.rectangle(bounds(item['box']),outline=(255,0,0),width=2)
+    # Declared background gaps are removed; candidates stay unless declared.
+    tint=Image.new(image.mode,image.size,(0,200,255,255)[:len(image.getbands())])
+    image.paste(Image.blend(image,tint,0.6),(0,0),declared_background_gaps(source.convert('RGB'),lm))
+    for item in background_gap_candidates(source.convert('RGB'),lm):
+        draw.rectangle(item['box'],outline=(255,140,0),width=2); draw.text((item['box'][0],item['box'][1]-11),'gap?',fill=(200,90,0))
+    for x,y in lm.get('backgroundGaps',[]): draw.ellipse((x-4,y-4,x+4,y+4),fill=(0,120,220)); draw.text((x+5,y),'gap',fill=(0,80,180))
     return image
 
 
@@ -282,8 +288,10 @@ def main():
     if args.action=='landmarks':
         if not args.landmarks: raise ValueError('--landmarks で目印のJSONを指定してください。')
         lm=validate_landmarks(json.loads(args.landmarks.read_text()),source.size,accessories)
+        declared_background_gaps(source.convert('RGB'),lm,strict=True)
         dump(root/'landmarks.json',lm); landmark_overlay(source,lm).save(root/'landmarks.png')
-        print(json.dumps({'landmarks':str(root/'landmarks.json'),'preview':str(root/'landmarks.png')})); return
+        print(json.dumps({'landmarks':str(root/'landmarks.json'),'preview':str(root/'landmarks.png'),
+                          'backgroundGapCandidates':background_gap_candidates(source.convert('RGB'),lm)})); return
     lm=validate_landmarks(json.loads((root/'landmarks.json').read_text()),source.size,accessories)
     if args.action=='auto':
         layers,composite,report,masks=split_visible(source,lm)

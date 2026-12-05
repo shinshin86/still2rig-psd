@@ -187,12 +187,14 @@ def refine_layers(source,p1,foreground,labels,layers,palettes,landmarks,skin=Non
     # Crown-connected front hair keeps the observed silhouette. Do not fade
     # its upper edge or copy a fixed strip of it into the rear layer.
     fade=Image.new('L',size)
-    target=unmatte_white(source.convert('RGB'),foreground)
+    from split_layers import declared_background_gaps
+    gaps=declared_background_gaps(source.convert('RGB'),landmarks)
+    target=unmatte_white(source.convert('RGB'),foreground,open_gaps=gaps)
     hair_target=unmatte_white(source.convert('RGB'),foreground,edge_width=6,fallback_colours=palettes['hair'],enclosed_gaps=True)
     target.paste(hair_target,(0,0),labels.point(lambda n:255 if n in (1,2) else 0))
     # Garment outlines also have a wider white-matte fringe than the default
     # two-pixel band. Enclosed whites remain opaque for this material.
-    clothing_target=unmatte_white(source.convert('RGB'),foreground,edge_width=6,fallback_colours=palettes.get('topwear'))
+    clothing_target=unmatte_white(source.convert('RGB'),foreground,edge_width=6,fallback_colours=palettes.get('topwear'),open_gaps=gaps)
     target.paste(clothing_target,(0,0),labels.point(lambda n:255 if n==6 else 0))
     edge_count=0;alpha=target.getchannel('A');names={1:'front hair',2:'back hair',3:'base',4:'base',5:'base',6:'base',7:'base',8:'headwear',9:'eyewear'}
     layer_pixels={n:im.load() for n,im in layers.items()}
