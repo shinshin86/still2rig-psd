@@ -172,6 +172,14 @@ Anime2.5D motion in the preview or use the [standalone browser package](runtime/
 player with `npm run preview:build` and place the PSD alongside `embed.html`.
 See the [iframe example and deployment instructions](webui/README.md).
 
+A PSD starts its whole-body idle motion as soon as it opens; **Stop** pauses
+it. Idle gestures hold a pose, then move quickly to the next with the eyes
+leading and the head, torso and arms following. In a PSD with separated arm
+layers, the arms turn about the shoulders. Arms drawn held far out rest a little
+closer to the body, lift or come in during gestures, and trail body movement.
+**Detailed settings → Raise or lower arms** moves them, and **Hands together in
+front** switches to the drawn front pose when the PSD contains one.
+
 Before any PSD is open, **画像から新しくPSDを作る** copies a conversion request
 for Codex or Claude Code; paste it into the agent and add the image file's
 location on the last line. The preview remembers which agent you chose.
@@ -288,12 +296,11 @@ preview renderer against `configs/motion-qa-contract.json`.
 | **Mouth/closed-eye files checked** | `mouth_open` and `eye_close` are present, are not built-in placeholders, and passed registration and numeric mouth checks. Visual review is still required. |
 | **Motion checked by an adapter** | `motion-qa` recorded the built-in preview renderer and every declared motion check passed. Other renderers are not covered. |
 
-The default back-to-front order is `back hair` → lower-body clothing → arms →
-upper-body clothing → neck → ears → face → eyes, brows, nose, and mouth →
-`front hair` → headwear. Keeping
-side-positioned arms behind clothing prevents shoulder edges from crossing the
-shirt. A hand crossing in front of the shirt needs separate back and front
-artwork; one arm layer cannot represent both depths.
+The default back-to-front order is `back hair` → lower-body clothing →
+`handwear` → `topwear` → optional `arm_right` and `arm_left` → neck → ears →
+face → eyes, brows, nose, and mouth → `front hair` → headwear. A hand crossing
+in front of the shirt needs separate back and front artwork to represent both
+depths.
 
 If the source does not show an open mouth or closed eyes, those states cannot be
 determined reliably. `--preview-placeholders` is only for exercising the
@@ -335,6 +342,35 @@ current PSD. Each repair keeps its own copy under `repairs/<id>/`.
 Run `npm run still2rig-psd -- status demo` to see the current results first.
 Under `current`, a motion QA entry with `"current": false` was recorded for an
 earlier PSD; run `motion-qa` again.
+
+### Separate the arms in a finished PSD
+
+For a full-body character with both arms visible, provide a shoulder point and
+a bounding box for each arm. See the [arm landmarks and checks](docs/quality-gates.md#separate-arms-in-a-finished-psd).
+
+```bash
+npm run still2rig-psd -- arm-requests demo --landmarks ./arms.json
+# With the image owner's approval, use the request to draw the body without arms.
+npm run still2rig-psd -- arm-import demo --result ./body-without-arms.png
+npm run still2rig-psd -- repair demo --arm-layers
+```
+
+Before repairing, inspect the extracted arms and the preview with both arms
+hidden. The repair writes a new PSD in the job's output directory and keeps
+the previous PSD. The arm layers are named from the character's perspective.
+
+After separating the original arms, add a drawn pose with both hands in front:
+
+```bash
+npm run still2rig-psd -- arm-requests demo --front
+npm run still2rig-psd -- arm-import demo --front --result ./front-pose.png --contours ./front-arms.json
+npm run still2rig-psd -- repair demo --arm-front-layers
+```
+
+Use the request's armless image to draw the pose. Trace each drawn arm using the
+[front-arm contour format](docs/quality-gates.md#add-a-front-arm-pose), then review
+the isolated arms and the composite before repairing. The new arm layers are
+hidden by default, so the PSD opens with the original pose.
 
 ## Security and privacy
 

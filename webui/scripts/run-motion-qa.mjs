@@ -19,7 +19,8 @@ import { createRequire } from 'node:module';
 
 import { chromium } from 'playwright';
 
-import { evaluateMotionQa, expressionMasksFromLayers, hairTipMaskFromLayers, loadMotionContract, motionLayerPreflight, visibleHairMaskFromLayers } from '../../src/motionQa.mjs';
+import { armSweepMaskFromLayers, evaluateMotionQa, expressionMasksFromLayers, hairTipMaskFromLayers, loadMotionContract, motionLayerPreflight, visibleHairMaskFromLayers } from '../../src/motionQa.mjs';
+import { isArmLayer, isFrontArmLayer, locateArm } from '../src/rig/armSwing.mjs';
 import { decodePngRgba, inspectPsd } from '../../src/psd.mjs';
 
 const webuiRoot = path.resolve(import.meta.dirname, '..');
@@ -320,11 +321,21 @@ async function main() {
     const psd = inspectPsd(referencePsd);
     const hairTipMask = hairTipMaskFromLayers(psd.layers, info.canvas.width, info.canvas.height);
     const visibleHairMask = visibleHairMaskFromLayers(psd.layers, info.canvas.width, info.canvas.height);
+    // Use the renderer's own shoulder pivots for the arm sweep.
+    const armPivots = {};
+    for (const layer of psd.layers) {
+      if (!layer.imageData || (!isArmLayer(layer.name) && !isFrontArmLayer(layer.name))) continue;
+      const { width, height, data } = layer.imageData;
+      const arm = locateArm({ x: layer.left || 0, y: layer.top || 0, w: width, h: height, img: { width, height, data } }, info.canvas.width / 2);
+      if (arm) armPivots[layer.name] = { x: arm.pivotX, y: arm.pivotY };
+    }
+    const armSweepMask = armSweepMaskFromLayers(psd.layers, info.canvas.width, info.canvas.height, armPivots);
     const evaluation = evaluateMotionQa({
       reference: { frame: referenceFrame, anchors: reference.anchors },
       captures,
       hairTipMask,
       visibleHairMask,
+      armSweepMask,
       expressionMasks,
       expressionSetRequired: true,
       contract,

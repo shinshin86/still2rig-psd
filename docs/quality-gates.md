@@ -28,6 +28,8 @@ table is drawn over an earlier group.
 | 2 | `bottomwear` | Sits behind the upper body layers. |
 | 3 | `handwear` | Keeps arms at the sides behind the shirt and shoulder openings. |
 | 4 | `topwear` | Covers the inner edge of side-positioned arms. |
+| After `topwear` | `arm_right`, `arm_left` | Optional separated arm drawings over the repaired body. |
+| After `arm_left` | `arm_right_front`, `arm_left_front` | Optional front pose, hidden in the default PSD. |
 | 5 | `neck` | Appears over the body and clothing but under the face. |
 | 6 | `ears` | Uses the default Anime2.5-compatible head order. |
 | 7 | `face` | Provides the base for all facial features. |
@@ -41,6 +43,7 @@ also enforces these important relationships:
 
 - `handwear` behind `topwear`;
 - `handwear` and `topwear` behind `neck`;
+- both separated arms, together, after `topwear` and before `neck` and `face`;
 - `neck` behind `face`;
 - `eyewhite`, `irides`, `eyelash`, `eyebrow`, `mouth_close`, `mouth_open`, and
   `eye_close` over `face`; and
@@ -258,6 +261,75 @@ recorded inputs in their conventional directories; unresolved inputs stop
 repair. Supplied layer overrides retain tiny components, including highlights
 and short nose lines, while still applying the alpha threshold.
 
+## Separate arms in a finished PSD
+
+`arm-requests JOB --landmarks arms.json` uses the registered full-body image.
+Use native canvas coordinates. `arm_right` is on the image's left and
+`arm_left` is on its right. Each `box` is `[x0, y0, x1, y1]` with exclusive
+right and bottom bounds. Boxes must cover the sleeves and hands without
+overlapping. `backgroundGaps` can list boxes around enclosed background gaps
+in the generated drawing. Inside these boxes, only background-coloured
+pixels become transparent.
+
+```json
+{
+  "schemaVersion": 1,
+  "canvas": [1024, 1536],
+  "arms": {
+    "arm_right": {"shoulder": [410, 350], "box": [90, 320, 440, 800]},
+    "arm_left": {"shoulder": [610, 350], "box": [580, 320, 930, 800]}
+  },
+  "backgroundGaps": []
+}
+```
+
+With the image owner's approval, use the returned `input.png`, `mask.png`, and
+`prompt.txt` to generate the body without arms. `arm-import JOB --result FILE.png`
+registers the drawing and checks that its request still matches the PSD. The
+split uses connected differences around the removed arm silhouettes. It takes
+arm paint and edge alpha from the PSD and fills only the covered area with new
+body paint, assigned to the nearest existing body layer. Head layers are
+protected. The import requires exact recomposition of the neutral RGBA.
+
+Review `arms.jpg`, `arm_right-mask.png`, `arm_left-mask.png` and
+`arms-hidden.png` for holes and pieces of clothing on the wrong layer. Exact
+neutral recomposition alone cannot distinguish a stray skirt pixel from a
+moving sleeve. If the pictures pass visual review, run `repair JOB --arm-layers`
+to write a separate PSD under `output/`. It becomes current and retains the
+previous PSD and the existing expression artwork. Later expression-only repairs
+inherit the arm separation. An explicit `--layer-overrides` or
+`--no-layer-overrides` replaces that layer source.
+
+### Add a front arm pose
+
+`arm-requests JOB --front` uses the current PSD with its separated arms hidden
+and reuses their shoulder points. With the image owner's approval, use the
+returned files to draw bent arms over the torso, at the same shoulder roots.
+
+`arm-import JOB --front --result FILE.png --contours FILE.json` registers the
+generated PNG against the armless image. Trace the visible outline of each arm
+on the **result PNG**, using its pixel coordinates. If the hands overlap, trace
+their visible edges so the polygons share no area. For example:
+
+```json
+{
+  "schemaVersion": 1,
+  "canvas": [1024, 1536],
+  "arms": {
+    "arm_right_front": [[410, 322], [325, 510], [490, 620], [456, 550]],
+    "arm_left_front": [[610, 322], [700, 510], [514, 620], [556, 550]]
+  }
+}
+```
+
+The import limits the drawing to the two contours and the editable area, then
+checks for new artwork near each original shoulder. Inspect `arms-front.jpg`
+and `arms-front.png` for shoulder alignment, sleeve details and finger edges.
+Run `repair JOB --arm-front-layers` after review. The repair retains the earlier
+PSD and writes a new file with both poses. The front arms are hidden by default
+and excluded from the stored composite. The normal structural check requires
+both front arms together and in order directly after `arm_left`.
+
 ## Preview expressions derived from the neutral image
 
 This is a stopgap for when no better expression art is available. Use the
@@ -400,7 +472,7 @@ on both a PSD with optional artwork and a PSD without it.
 | Hair tips | Share of pixels in the lowest quarter of the hair that change during hair-only motion. |
 | Fixed features | Mean absolute error of the eye and mouth regions during hair-only motion. |
 | Feature layout | Eyes and mouth are tracked in every motion frame. The eye distance and the mouth position predicted from the eyes are compared with the PSD's own registration, so rigid head motion is ignored. |
-| Seams | Enclosed holes of the green background inside the neutral silhouette. Background connected to the outside, and background inside visible hair, is treated as expected motion. |
+| Seams | Enclosed holes of the green background inside the neutral silhouette. Background connected to the outside, background inside visible hair, and background inside the area a separated arm sweeps as it turns about its shoulder (up to 30 degrees either way), is treated as expected motion. |
 
 `--negative-fixture` renders a copy whose `mouth_close` is shifted by +24 px
 and must FAIL; use it to confirm the checks can still detect a broken layout.

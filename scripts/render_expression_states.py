@@ -22,10 +22,12 @@ def checkerboard(size: tuple[int, int], cell: int = 32) -> Image.Image:
     return image
 
 
-def selected_layers(layer_dir: Path, layer_map: dict) -> list[tuple[str, Path]]:
+def selected_layers(layer_dir: Path, layer_map: dict, include_hidden=False) -> list[tuple[str, Path]]:
     order = []
     selected = {}
     for entry in layer_map["layers"]:
+        if entry.get('hidden') and not include_hidden:
+            continue
         target = entry["target"]
         if target not in order:
             order.append(target)

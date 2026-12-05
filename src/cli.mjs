@@ -41,9 +41,14 @@ Usage:
     [--face-source generated|original]  generated: 生成した顔全体を使う（既定） / original: 元の顔を保つ
     [--face-parts FILE --face-parts-request FILE]
   still2rig-psd split-rig-layers JOB --candidate DIR
+  still2rig-psd arm-requests JOB --landmarks FILE.json
+  still2rig-psd arm-requests JOB --front
+  still2rig-psd arm-import JOB --result FILE.png
+  still2rig-psd arm-import JOB --front --result FILE.png --contours FILE.json
   still2rig-psd import JOB RESULT.zip
   still2rig-psd finalize JOB [--expressions DIR | --preview-expressions DIR] [--layer-overrides DIR] [--preview-placeholders]
   still2rig-psd repair JOB [--expressions DIR | --preview-expressions DIR | --no-expressions] [--layer-overrides DIR | --no-layer-overrides] [--preview-placeholders]
+    [--arm-layers | --arm-front-layers]  取り込み済みの腕を別ファイルのPSDに反映する
     [--register-adopted-eyes]  取込検査済みで採用済みの閉じ目だけを横方向に合わせる
   still2rig-psd derive-expressions JOB
   still2rig-psd expression-requests JOB [--only eye_smile,blush | all]
@@ -196,6 +201,47 @@ function splitRigLayers(jobId, options) {
   return result;
 }
 
+function armCommand(command, jobId, options) {
+  const { root, manifest } = loadJob(jobId);
+  if (!manifest.result?.psd) throw new Error('Finalize the job before separating arms.');
+  const psdSha256 = sha256File(path.resolve(PROJECT_ROOT, manifest.result.psd));
+  if (psdSha256 !== manifest.result.psdSha256) throw new Error('The current PSD changed outside Still2Rig.');
+  const preparing = command === 'arm-requests';
+  const front = Boolean(options.front);
+  const key = front ? 'frontArms' : 'arms';
+  const request = manifest[key]?.request;
+  if (preparing && !front && !options.landmarks) throw new Error('Provide the arm landmarks with --landmarks.');
+  if (!preparing && front && !options.contours) throw new Error('Provide the front-arm contours with --contours.');
+  if (!preparing && (!options.result || request?.psdSha256 !== psdSha256)) {
+    throw new Error('Prepare a current arm request and provide its PNG with --result.');
+  }
+  const base = path.join(root, front ? `${command}-front` : command);
+  fs.mkdirSync(base, { recursive: true });
+  const output = relativeProjectPath(fs.mkdtempSync(path.join(base, 'run-')));
+  const args = [preparing ? 'requests' : 'import', '--job-id', jobId, '--source', manifest.input.file,
+    '--source-sha256', manifest.input.sha256, '--psd-sha256', psdSha256,
+    '--layer-dir', relativeProjectPath(currentLayerDir(root, manifest)), '--output', output];
+  if (preparing && front) {
+    const armProof = manifest.result.repairs?.at(-1)?.options?.arms;
+    if (!armProof || sha256File(path.resolve(PROJECT_ROOT, armProof.report)) !== armProof.sha256) {
+      throw new Error('Apply the original separated arms before preparing a front pose.');
+    }
+    args.push('--arm-proof', armProof.report);
+  } else if (preparing) args.push('--landmarks', path.resolve(options.landmarks));
+  else args.push('--request', path.dirname(request.request), '--request-sha256', request.sha256,
+    '--result', path.resolve(options.result));
+  if (front) args.push('--front');
+  if (front && !preparing) args.push('--contours', path.resolve(options.contours));
+  const result = JSON.parse(runPython('arm_layers.py', args));
+  updateJob(jobId, job => {
+    if (job.result?.psdSha256 !== psdSha256 || (!preparing && job[key]?.request?.request !== request.request)) {
+      throw new Error('The current PSD or arm request changed while processing. Retry with the current job.');
+    }
+    return { ...job, [key]: preparing ? { request: result } : { request, import: result } };
+  });
+  return result;
+}
+
 function importBundle(jobId, archiveValue) {
   const { root, manifest } = loadJob(jobId);
   if (!archiveValue) throw new Error('Usage: still2rig-psd import JOB RESULT.zip');
@@ -240,7 +286,9 @@ function inspectArtifacts({ root, options, layerDir, reportsRoot }) {
     throw new Error('Use either --expressions (drawn or image-generated artwork) or --preview-expressions (derived preview artwork), not both.');
   }
   const expressionDir = options.expressions || options['preview-expressions'];
-  if (expressionDir) inspectArgs.push('--expressions', path.resolve(expressionDir));
+  if (options['arm-layer-proof']) inspectArgs.push('--arm-layer-proof', path.resolve(PROJECT_ROOT, options['arm-layer-proof'].report));
+  if (options['keep-arm-expressions']) inspectArgs.push('--preserve-expressions-from', options['keep-arm-expressions']);
+  else if (expressionDir) inspectArgs.push('--expressions', path.resolve(expressionDir));
   if (options['layer-overrides']) {
     const directory = path.resolve(options['layer-overrides']);
     inspectArgs.push('--layer-overrides', directory);
@@ -316,7 +364,10 @@ function assembleArtifacts({ jobId, root, options, outputPsd, layerDir, reportsR
   });
   const expressionDir = options.expressions || options['preview-expressions'];
   const reviewFile = expressionDir && path.join(path.resolve(expressionDir), 'import-review.json');
-  if (reviewFile && fs.existsSync(reviewFile)) {
+  if (options['arm-expression-review']) {
+    build.expressionImportReview = options['arm-expression-review'];
+    writeJson(buildReportFile, build);
+  } else if (reviewFile && fs.existsSync(reviewFile)) {
     const reviews = JSON.parse(fs.readFileSync(reviewFile, 'utf8'));
     build.expressionImportReview = Object.fromEntries(Object.entries(reviews).filter(([name, review]) => {
       const file = path.join(path.resolve(expressionDir), `${name}.png`);
@@ -518,6 +569,14 @@ function mergeExpressionInputs(root, manifest, repairRoot, options, inheritedArt
 
 function repair(jobId, options) {
   const { root, manifest } = loadJob(jobId);
+  const frontArms = options['arm-front-layers'];
+  const addingArms = options['arm-layers'] || frontArms;
+  if (options['arm-layers'] && frontArms) throw new Error('Apply one arm pose at a time.');
+  if (addingArms && (!manifest.result?.psd || options['layer-overrides'] || options['no-layer-overrides'] ||
+      options.expressions || options['preview-expressions'] || options['no-expressions'] || options['register-adopted-eyes'] ||
+      options['preview-placeholders'])) {
+    throw new Error('Apply the arm artwork on its own to preserve the current layers.');
+  }
   if (!manifest.result?.psd) {
     const closed = options.expressions && path.join(path.resolve(options.expressions), 'mouth_close.png');
     if (!closed || !fs.existsSync(closed)) throw new Error('Finalize the job before repairing it.');
@@ -537,7 +596,15 @@ function repair(jobId, options) {
   if (options['no-expressions'] && (options.expressions || options['preview-expressions'])) {
     throw new Error('Use an expression directory or --no-expressions, not both.');
   }
-  const inherited = !options['layer-overrides'] && !options['no-layer-overrides']
+  const armImport = addingArms ? (frontArms ? manifest.frontArms?.import : manifest.arms?.import) :
+    (!options['layer-overrides'] && !options['no-layer-overrides'] ? manifest.result.repairs?.at(-1)?.options?.arms : null);
+  if (addingArms && (!armImport || armImport.psdSha256 !== sha256File(currentPsd))) {
+    throw new Error('Import arm artwork for the current PSD before applying it.');
+  }
+  if (armImport && sha256File(path.resolve(PROJECT_ROOT, armImport.report)) !== armImport.sha256) {
+    throw new Error('The arm import report changed; import it again.');
+  }
+  const inherited = !armImport && !options['layer-overrides'] && !options['no-layer-overrides']
     ? inheritedLayerOverrides(root, manifest) : null;
   const effective = { ...options };
   if (inherited) effective['layer-overrides'] = inherited.directory;
@@ -545,6 +612,15 @@ function repair(jobId, options) {
     ? inheritedExpressions(root, manifest) : null;
   if (inheritedArt) effective[inheritedArt.key] = inheritedArt.directory;
   const expressionProvenance = options['no-expressions'] ? null : mergeExpressionInputs(root, manifest, repairRoot, effective, inheritedArt);
+  if (armImport) {
+    effective['arm-layer-proof'] = armImport;
+    if (!options.expressions && !options['preview-expressions'] && !options['no-expressions'] && !options['register-adopted-eyes']) {
+      effective['keep-arm-expressions'] = currentLayerDir(root, manifest);
+      const previousQa = readJson(path.resolve(PROJECT_ROOT, manifest.result.qaReport));
+      effective['arm-expression-review'] = previousQa.expressionImportReview || {};
+      effective['expression-preview-targets'] = (previousQa.previewExpressions || []).map(item => item.layer);
+    }
+  }
   const assembled = assembleArtifacts({
     jobId,
     root,
@@ -553,6 +629,21 @@ function repair(jobId, options) {
     layerDir: path.join(afterRoot, 'processed', 'layers'),
     reportsRoot: path.join(afterRoot, 'reports'),
   });
+  if (addingArms && (!assembled.qa.structuralPass ||
+      (manifest.result.productionReady && !assembled.qa.productionReady))) {
+    throw new Error('The arm repair did not preserve the PSD quality checks. The previous PSD is still current.');
+  }
+  if (frontArms) {
+    const readComposite = file => readPsd(new Uint8Array(fs.readFileSync(file)), {
+      useImageData: true, skipLayerImageData: true, skipThumbnail: true,
+    }).imageData;
+    const before = readComposite(currentPsd);
+    const after = readComposite(assembled.outputPsd);
+    if (before.width !== after.width || before.height !== after.height ||
+        !Buffer.from(before.data).equals(Buffer.from(after.data))) {
+      throw new Error('The front pose changed the default PSD composite. The previous PSD is still current.');
+    }
+  }
 
   // Retain the transformation as a new repair input, without changing its
   // original imported artwork or claiming a newly generated source.
@@ -578,9 +669,11 @@ function repair(jobId, options) {
   copyResultArtifact(manifest.result.qaReport, path.join(beforeRoot, 'reports', 'qa-report.json'));
   copyResultArtifact(manifest.result.contactSheet, path.join(beforeRoot, 'reports', 'layer-contact-sheet.jpg'));
 
-  fs.copyFileSync(assembled.outputPsd, currentPsd);
-  assembled.build.output = relativeProjectPath(currentPsd);
-  assembled.qa.psd = relativeProjectPath(currentPsd);
+  const armLabel = armImport?.front ? 'arms-front' : 'arms';
+  const currentOutput = armImport ? path.join(root, 'output', `${jobId}-${armLabel}-${repairId}.psd`) : currentPsd;
+  fs.copyFileSync(assembled.outputPsd, currentOutput, armImport ? fs.constants.COPYFILE_EXCL : 0);
+  assembled.build.output = relativeProjectPath(currentOutput);
+  assembled.qa.psd = relativeProjectPath(currentOutput);
   writeJson(assembled.buildReportFile, assembled.build);
   writeJson(assembled.qaReportFile, assembled.qa);
   const currentReports = syncCurrentReports(path.join(afterRoot, 'reports'), path.join(root, 'reports'));
@@ -590,6 +683,7 @@ function repair(jobId, options) {
     expressions: recordedRepairDirectory(effective.expressions, repairRoot, 'expressions'),
     previewExpressions: recordedRepairDirectory(effective['preview-expressions'], repairRoot, 'preview-expressions'),
     previewPlaceholders: Boolean(effective['preview-placeholders']),
+    ...(armImport ? { arms: armImport } : {}),
   };
   const inheritedOptions = inherited ? { layerOverrides: recordedOptions.layerOverrides, fromRepair: inherited.fromRepair, legacy: inherited.legacy } : {};
   if (inheritedArt) {
@@ -605,8 +699,8 @@ function repair(jobId, options) {
     psdSha256: manifest.result.psdSha256 || sha256File(beforePsd),
   };
   const after = {
-    psd: relativeProjectPath(currentPsd),
-    psdSha256: sha256File(currentPsd),
+    psd: relativeProjectPath(currentOutput),
+    psdSha256: sha256File(currentOutput),
     qaReport: relativeProjectPath(assembled.qaReportFile),
     contactSheet: relativeProjectPath(assembled.contactSheet),
     productionReady: assembled.qa.productionReady,
@@ -935,6 +1029,8 @@ export async function main(argv = process.argv.slice(2)) {
     print(splitGeneration(command, positional[0], options), true);
   } else if (command === 'split-rig-layers') {
     print(splitRigLayers(positional[0], options), true);
+  } else if (command === 'arm-requests' || command === 'arm-import') {
+    print(armCommand(command, positional[0], options), true);
   } else if (command === 'import') {
     print(importBundle(positional[0], positional[1]), true);
   } else if (command === 'finalize') {

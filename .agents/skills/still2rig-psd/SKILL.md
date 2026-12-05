@@ -389,6 +389,31 @@ Closed-eye registration uses the per-side eyelash/eyewhite alpha union, with iri
 fallback and the same 8-pixel horizontal tolerance. Mouth limits and the mouth
 request mask share face-bbox-relative settings, with separate closed/open limits.
 
+## Separate arms in a finished PSD
+
+For a full-body source, prepare `arm-requests JOB --landmarks FILE.json` with
+one shoulder point and one sleeve-and-hand box per arm. `arm_right` and
+`arm_left` use the character's perspective. See the [landmark format and
+checks](../../../docs/quality-gates.md#separate-arms-in-a-finished-psd).
+With the image owner's approval, use the returned input, mask and prompt to
+draw the body without its arms. Run `arm-import JOB --result FILE.png` and
+inspect both transparent arms, `arms.jpg` and `arms-hidden.png`. Check the
+shoulders, armpits and skirt edges for missing paint or leftover sleeve art.
+After visual review passes, run `repair JOB --arm-layers`. The new output
+retains the previous PSD and its expressions. The neutral comparison verifies
+the layer split at rest. Check the arms moving in `npm run preview` and run
+`motion-qa JOB --detail-motion` once at the end.
+
+To add a drawn front pose, use `arm-requests JOB --front` after separating the
+original arms. With the owner's approval use its armless image to draw bent
+arms at the same shoulder roots. Trace the visible arms on the generated PNG
+using the [contour format](../../../docs/quality-gates.md#add-a-front-arm-pose).
+Run `arm-import JOB --front --result FILE.png --contours FILE.json`. Review
+`arms-front.jpg` and `arms-front.png` for shoulder alignment, fingertips, and
+sleeve details. Run `repair JOB --arm-front-layers` after the review. It keeps the
+previous PSD and creates a new one with both arm poses. The front layers are
+hidden in the PSD's default pose.
+
 ## Motion QA
 
 Run `npm run still2rig-psd -- motion-qa <job>` after the PSD is final. It records

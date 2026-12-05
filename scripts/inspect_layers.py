@@ -184,17 +184,37 @@ def main() -> None:
     parser.add_argument("--layer-overrides", type=Path)
     parser.add_argument("--adopted-eye-proof", type=Path)
     parser.add_argument("--conserved-alpha-proof", type=Path)
+    parser.add_argument("--arm-layer-proof", type=Path)
+    parser.add_argument("--preserve-expressions-from", type=Path)
     parser.add_argument("--alpha-threshold", type=int, default=16)
     parser.add_argument("--minimum-component-pixels", type=int, default=40)
     parser.add_argument("--drop-optional-below", type=int, default=1000)
     parser.add_argument("--neck-tuck-margin", type=int, default=48)
     args = parser.parse_args()
 
-    layer_dir = locate_layer_dir(args.raw_root)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    sources: dict[str, Path] = {path.name: path for path in layer_dir.glob("*.png")}
     expression_names = []
     override_names = []
+    preprocessed = set()
+    if args.arm_layer_proof:
+        proof = json.loads(args.arm_layer_proof.read_text())
+        layer_map = json.loads((Path(__file__).resolve().parent.parent/'configs/layer-map.json').read_text())
+        allowed = {entry['source'] for entry in layer_map['layers']} - EXPRESSION_FILES
+        hashes = proof['layers']
+        required_arms = {'arm_right.png', 'arm_left.png'}
+        if proof.get('front'):
+            required_arms.update({'arm_right_front.png', 'arm_left_front.png'})
+        if (not proof['staticConservation']['pass'] or set(hashes) - allowed
+                or not required_arms <= set(hashes)):
+            raise ValueError('Invalid conserved arm layers.')
+        sources = {name: args.arm_layer_proof.parent/'layers'/name for name in hashes}
+        for name, file in sources.items():
+            if hashlib.sha256(file.read_bytes()).hexdigest() != hashes[name]:
+                raise ValueError(f'Conserved arm layer changed: {name}.')
+        preprocessed.update(sources)
+    else:
+        layer_dir = locate_layer_dir(args.raw_root)
+        sources = {path.name: path for path in layer_dir.glob("*.png")}
     if args.layer_overrides:
         if not args.layer_overrides.is_dir():
             raise FileNotFoundError(args.layer_overrides)
@@ -205,7 +225,14 @@ def main() -> None:
                 raise ValueError(f"use --expressions for expression layer: {candidate.name}")
             sources[candidate.name] = candidate
             override_names.append(candidate.name)
-    if args.expressions:
+    if args.preserve_expressions_from:
+        for name in sorted(EXPRESSION_FILES):
+            candidate = args.preserve_expressions_from/name
+            if candidate.is_file():
+                sources[name] = candidate
+                expression_names.append(name)
+                preprocessed.add(name)
+    elif args.expressions:
         if not args.expressions.is_dir():
             raise FileNotFoundError(args.expressions)
         for name in sorted(EXPRESSION_FILES):
@@ -223,7 +250,11 @@ def main() -> None:
             canvas = image.size
         if image.size != canvas:
             raise ValueError(f"layer dimensions differ: {name}={image.size}, expected={canvas}")
-        if name in SOFT_EXPRESSION_FILES:
+        if name in preprocessed:
+            cleaned = image
+            threshold = 0 if name in SOFT_EXPRESSION_FILES else args.alpha_threshold
+            meaningful = sum(value > threshold for value in image.getchannel('A').tobytes())
+        elif name in SOFT_EXPRESSION_FILES:
             cleaned = image.copy()
             meaningful = sum(value > 0 for value in cleaned.getchannel("A").tobytes())
         elif name in override_names:
@@ -255,14 +286,17 @@ def main() -> None:
             meaningful = sum(value > args.alpha_threshold for value in cleaned.getchannel("A").tobytes())
         else:
             cleaned, meaningful = clean_alpha(image, args.alpha_threshold, args.minimum_component_pixels)
-        dropped = name not in override_names and name in OPTIONAL_DROP and meaningful < args.drop_optional_below
+        dropped = name not in override_names and name not in preprocessed and name in OPTIONAL_DROP and meaningful < args.drop_optional_below
         target = args.output_dir / name
         if not dropped:
-            cleaned.save(target, optimize=True)
+            if name in preprocessed:
+                shutil.copyfile(source, target)
+            else:
+                cleaned.save(target, optimize=True)
         row = {"name": name, **geometry(cleaned, 0 if name in SOFT_EXPRESSION_FILES else args.alpha_threshold), "dropped": dropped}
         rows.append(row)
 
-    if "neck.png" in override_names:
+    if "neck.png" in override_names or args.arm_layer_proof:
         neck_tuck = {"applied": False, "reason": "neck layer is supplied artwork"}
     else:
         neck_tuck = tuck_neck_under_clothing(args.output_dir, sources.get("src_img.png"), args.alpha_threshold, args.neck_tuck_margin)

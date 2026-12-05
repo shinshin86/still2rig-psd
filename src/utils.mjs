@@ -76,7 +76,7 @@ export function parseOptions(argv) {
       continue;
     }
     const key = token.slice(2);
-    if (['preview-placeholders', 'json', 'negative-fixture', 'detail-motion', 'conversation-motion', 'no-layer-overrides', 'no-expressions', 'read-only', 'refine-ownership', 'p1-fringe-face', 'keep-closed-mouth', 'reuse-framing', 'renew-request', 'register-adopted-eyes'].includes(key)) {
+    if (['preview-placeholders', 'json', 'negative-fixture', 'detail-motion', 'conversation-motion', 'no-layer-overrides', 'no-expressions', 'read-only', 'refine-ownership', 'p1-fringe-face', 'keep-closed-mouth', 'reuse-framing', 'renew-request', 'register-adopted-eyes', 'arm-layers', 'front', 'arm-front-layers'].includes(key)) {
       options[key] = true;
       continue;
     }
