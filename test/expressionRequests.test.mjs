@@ -72,7 +72,7 @@ test('verified source-conserving overrides retain faint matte coverage and rejec
   assert.match(run('repair',f.id,'--layer-overrides',directory).stderr,/Conserved overrides changed/);
 });
 
-test('a copied conserved directory keeps faint coverage on unchanged layers and cleans replaced ones', () => {
+test('a copied conserved directory keeps faint coverage except on redrawn pixels', () => {
   const f = fixture();
   const directory = path.join(f.root,'synthetic-conserved'); fs.mkdirSync(directory);
   const faint = (file, x) => {
@@ -99,7 +99,10 @@ test('a copied conserved directory keeps faint coverage on unchanged layers and 
   const current = JSON.parse(fs.readFileSync(jobFile));
   const layers = path.join(PROJECT_ROOT,path.dirname(path.dirname(current.result.repairs.at(-1).after.qaReport)),'processed','layers');
   assert.deepEqual([...readPngRgba(path.join(layers,'topwear.png')).data.subarray(0,4)],[70,30,10,12]);
-  assert.equal(readPngRgba(path.join(layers,'back hair.png')).data[3],0);
+  // In the replaced layer, the untouched faint pixel stays and the new one is cleaned.
+  const hair = readPngRgba(path.join(layers,'back hair.png')).data;
+  assert.deepEqual([...hair.subarray(0,4)],[70,30,10,12]);
+  assert.equal(hair[7],0);
 });
 
 test('assembly registration only accepts previously imported adopted eyes and retains its provenance', () => {
