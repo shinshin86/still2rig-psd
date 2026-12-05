@@ -72,6 +72,36 @@ test('verified source-conserving overrides retain faint matte coverage and rejec
   assert.match(run('repair',f.id,'--layer-overrides',directory).stderr,/Conserved overrides changed/);
 });
 
+test('a copied conserved directory keeps faint coverage on unchanged layers and cleans replaced ones', () => {
+  const f = fixture();
+  const directory = path.join(f.root,'synthetic-conserved'); fs.mkdirSync(directory);
+  const faint = (file, x) => {
+    const edit = spawnSync('python3',['-c','from PIL import Image; import sys; p=sys.argv[1]; im=Image.open(p).convert("RGBA"); im.putpixel((int(sys.argv[2]),0),(70,30,10,12)); im.save(p)',file,String(x)]);
+    assert.equal(edit.status,0);
+  };
+  const hash = file => createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  for (const name of ['back hair','topwear']) {
+    fs.copyFileSync(path.join(f.layers,`${name}.png`),path.join(directory,`${name}.png`));
+    faint(path.join(directory,`${name}.png`),0);
+  }
+  const jobFile = path.join(f.root,'job.json');
+  const job = JSON.parse(fs.readFileSync(jobFile));
+  const report = path.join(directory,'report.json');
+  fs.writeFileSync(report,JSON.stringify({sourceSha256:job.input.sha256,staticConservation:{pass:true},
+    outputLayers:Object.fromEntries(['back hair','topwear'].map(name=>[name,hash(path.join(directory,`${name}.png`))]))}));
+  job.split = {'split-rig-layers':{layers:path.relative(PROJECT_ROOT,directory),report:path.relative(PROJECT_ROOT,report)}};
+  fs.writeFileSync(jobFile,JSON.stringify(job));
+  // Replace one layer in a copy, as a hair fix would.
+  const copy = path.join(f.root,'hair-fix'); fs.mkdirSync(copy);
+  for (const name of ['back hair','topwear']) fs.copyFileSync(path.join(directory,`${name}.png`),path.join(copy,`${name}.png`));
+  faint(path.join(copy,'back hair.png'),1);
+  ok('repair',f.id,'--layer-overrides',copy);
+  const current = JSON.parse(fs.readFileSync(jobFile));
+  const layers = path.join(PROJECT_ROOT,path.dirname(path.dirname(current.result.repairs.at(-1).after.qaReport)),'processed','layers');
+  assert.deepEqual([...readPngRgba(path.join(layers,'topwear.png')).data.subarray(0,4)],[70,30,10,12]);
+  assert.equal(readPngRgba(path.join(layers,'back hair.png')).data[3],0);
+});
+
 test('assembly registration only accepts previously imported adopted eyes and retains its provenance', () => {
   const f = fixture();
   ok('expression-requests', f.id);
@@ -139,6 +169,37 @@ test('requests use the current neutral PSD canvas, face crops, alpha masks and r
     }
   }
   assert.match(fs.readFileSync(path.join(f.requestDir, 'README.md'), 'utf8'), /permission/);
+});
+
+test('mouth artwork is taken only from the face interior, never from a redrawn chin outline', () => {
+  const f = fixture();
+  ok('expression-requests', f.id);
+  python('edit_expression_fixture.py', f.requestDir, f.resultDir, 'artwork');
+  // The generator also darkens the chin edge (face rows 65-66) where the
+  // mouth mask reaches it on this small face.
+  const item = JSON.parse(fs.readFileSync(path.join(f.requestDir, 'requests.json'))).variants.mouth_open;
+  const chin = spawnSync('python3', ['-c', `
+from PIL import Image, ImageDraw
+import sys, json
+p, mask_file, item = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
+im = Image.open(p).convert('RGBA'); mask = Image.open(mask_file).getchannel('A')
+s, (left, top) = item['scale'], (item['cropBox'][0] - item['padding'][0], item['cropBox'][1] - item['padding'][1])
+for y in range((65 - top) * s, (67 - top) * s):
+    for x in range(im.width):
+        if mask.getpixel((x, y)) == 0: im.putpixel((x, y), (80, 30, 25, 255))
+im.save(p)`, path.join(f.resultDir, 'mouth_open.png'), path.join(f.requestDir, item.mask), JSON.stringify(item)]);
+  assert.equal(chin.status, 0, chin.stderr);
+  const imported = ok('import-expressions', f.id);
+  const mouth = readPngRgba(path.join(PROJECT_ROOT, imported.outputDir, 'mouth_open.png'));
+  let inside = 0;
+  for (let y = 0; y < mouth.height; y += 1) {
+    for (let x = 0; x < mouth.width; x += 1) {
+      if (!mouth.data[(y * mouth.width + x) * 4 + 3]) continue;
+      assert.ok(y < 63, `mouth artwork at (${x}, ${y}) lies on the chin outline`);
+      inside += 1;
+    }
+  }
+  assert.ok(inside > 0);
 });
 
 test('drops skin matching the underlay and keeps only registered mouth and eyelid artwork through QA', () => {
@@ -254,6 +315,15 @@ test('in-mask edits become full-canvas registered layers and still pass through 
   assert.deepEqual(imported.accepted, ['eye_close', 'mouth_open']);
   assert.match(imported.next, /repair .* --expressions/);
   const requests = JSON.parse(fs.readFileSync(path.join(f.requestDir, 'requests.json')));
+  const face = readPngRgba(path.join(PROJECT_ROOT, requests.layerDir, 'face.png'));
+  // Mouth artwork comes only from the face, at least 4 pixels inside its edge.
+  const faceInterior = (x, y) => {
+    for (let dy = -4; dy <= 4; dy += 1) for (let dx = -4; dx <= 4; dx += 1) {
+      const px = x + dx, py = y + dy;
+      if (px < 0 || py < 0 || px >= face.width || py >= face.height || face.data[(py * face.width + px) * 4 + 3] < 240) return false;
+    }
+    return true;
+  };
   for (const name of imported.accepted) {
     // Padding changes the registration sampling grid; bounded subpixel
     // compensation may introduce less than one RGB level of interpolation.
@@ -266,7 +336,8 @@ test('in-mask edits become full-canvas registered layers and still pass through 
       for (let x = 0; x < output.width; x += 1) {
         const cx = (x - item.cropBox[0] + item.padding[0]) * item.scale;
         const cy = (y - item.cropBox[1] + item.padding[1]) * item.scale;
-        const allowed = cx >= 0 && cy >= 0 && cx < mask.width && cy < mask.height && mask.data[(cy * mask.width + cx) * 4 + 3] === 0;
+        const allowed = cx >= 0 && cy >= 0 && cx < mask.width && cy < mask.height && mask.data[(cy * mask.width + cx) * 4 + 3] === 0
+          && (name !== 'mouth_open' || faceInterior(x, y));
         const alpha = output.data[(y * output.width + x) * 4 + 3];
         if (allowed) assert.ok(alpha >= 200);
         else assert.equal(alpha, 0);

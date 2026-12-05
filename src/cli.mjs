@@ -246,8 +246,11 @@ function inspectArtifacts({ root, options, layerDir, reportsRoot }) {
     inspectArgs.push('--layer-overrides', directory);
     const manifest = readJson(path.join(root,'job.json'));
     const conserved = manifest.split?.['split-rig-layers'];
-    if (conserved && path.resolve(PROJECT_ROOT,conserved.layers) === directory) {
-      const report = readJson(path.resolve(PROJECT_ROOT,conserved.report));
+    // A directory that copies the split-rig-layers output and replaces only
+    // some layers keeps the faint edge coverage of every unchanged layer.
+    const conservedDirectory = conserved && path.resolve(PROJECT_ROOT,conserved.layers) === directory;
+    const report = conserved ? readJson(path.resolve(PROJECT_ROOT,conserved.report)) : null;
+    if (report) {
       const sourceMasks = {
         'headwear-mask.png': report.headwearMaskSha256,
         'exterior-rgba.png': report.staticConservation?.exposedEdges?.sourceSha256,
@@ -256,16 +259,19 @@ function inspectArtifacts({ root, options, layerDir, reportsRoot }) {
         const input = path.join(root, 'input', file);
         return (fs.existsSync(input) ? sha256File(input) : undefined) !== hash;
       });
-      if (changedInput || !report.staticConservation?.pass || report.sourceSha256 !== manifest.input.sha256 ||
-          Object.entries(report.outputLayers || {}).some(([name,hash]) =>
-            !fs.existsSync(path.join(directory,`${name}.png`)) || sha256File(path.join(directory,`${name}.png`)) !== hash) ||
-          !Object.keys(report.outputLayers || {}).length) {
+      const outputLayers = Object.entries(report.outputLayers || {});
+      const unchanged = outputLayers.filter(([name,hash]) =>
+        fs.existsSync(path.join(directory,`${name}.png`)) && sha256File(path.join(directory,`${name}.png`)) === hash);
+      const valid = !changedInput && report.staticConservation?.pass && report.sourceSha256 === manifest.input.sha256;
+      if (conservedDirectory && (!valid || !outputLayers.length || unchanged.length !== outputLayers.length)) {
         throw new Error('Conserved overrides changed; rebuild split-rig-layers before assembly.');
       }
-      const proof = path.join(reportsRoot,'conserved-alpha-source.json');
-      writeJson(proof,{ reportSha256:sha256File(path.resolve(PROJECT_ROOT,conserved.report)),
-        files:Object.fromEntries(Object.entries(report.outputLayers).map(([name,hash])=>[`${name}.png`,hash])) });
-      inspectArgs.push('--conserved-alpha-proof',proof);
+      if (valid && unchanged.length) {
+        const proof = path.join(reportsRoot,'conserved-alpha-source.json');
+        writeJson(proof,{ reportSha256:sha256File(path.resolve(PROJECT_ROOT,conserved.report)),
+          files:Object.fromEntries(unchanged.map(([name,hash])=>[`${name}.png`,hash])) });
+        inspectArgs.push('--conserved-alpha-proof',proof);
+      }
     }
   }
   if (options['register-adopted-eyes']) {

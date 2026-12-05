@@ -104,6 +104,8 @@ generated image or write a per-image fix script.
      When the checks pass, run it again without `--read-only`.
    - Rebuild with
      `repair <job> --layer-overrides R/ownership-rig/layers --expressions R/generated-expressions`.
+     To fix individual layers later, copy `R/ownership-rig/layers`, replace
+     only those files, and pass the copy; unchanged layers keep their edges.
 8. Run `motion-qa <job>` and inspect the preview. Report as described in
    "Completion report".
 

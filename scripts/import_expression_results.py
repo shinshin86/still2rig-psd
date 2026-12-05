@@ -402,6 +402,15 @@ def import_results(args, report):
                 if file_hash(ring_file) != item['skinRingSha256']:
                     raise ValueError(f'{name}: mouth skin reference changed. Rerun expression-requests.')
                 result, details['skinColorMatch'] = match_mouth_skin(result, underlay, Image.open(ring_file).convert('L'), editable)
+            if definition['registration'] == 'mouth' and definition['extraction'] == 'diff':
+                # On a small face the mouth mask reaches the chin. Take mouth
+                # artwork only from the face interior so a slightly redrawn
+                # outline is never counted as part of the mouth.
+                interior = Image.open(args.layer_dir / "face.png").convert("RGBA").getchannel("A").crop(item["cropBox"])
+                interior = interior.point(lambda value: 255 if value >= 240 else 0).filter(ImageFilter.MinFilter(9))
+                interior = pad_image(interior, padding)
+                interior = interior.resize(reference.size, Image.Resampling.NEAREST)
+                editable = ImageChops.multiply(editable, interior)
             result, extraction = extractors[definition["extraction"]](result, underlay, editable, args.artwork_threshold, args.minimum_component_pixels * pixel_scale * pixel_scale)
             details.update(extraction)
         result = unpad_request(result, item).resize(crop_size, Image.Resampling.LANCZOS)
