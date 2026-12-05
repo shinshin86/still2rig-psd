@@ -336,7 +336,7 @@ export function fixedFeatureComparison(neutral, frame, anchors) {
  * @param {Uint8Array} input.hairTipMask  hair tip band in frame coordinates
  * @param {object} input.contract
  */
-export function evaluateMotionQa({ reference, captures, hairTipMask, visibleHairMask = null, expressionMasks = {}, expressionSetRequired = false, contract }) {
+export function evaluateMotionQa({ reference, captures, hairTipMask, visibleHairMask = null, armSweepMask = null, expressionMasks = {}, expressionSetRequired = false, contract }) {
   const { width, height } = reference.frame;
   const anchors = reference.anchors;
   const missingFeatures = ['eyeL', 'eyeR', 'mouth'].filter((name) => {
@@ -416,6 +416,11 @@ export function evaluateMotionQa({ reference, captures, hairTipMask, visibleHair
   if (visibleHairMask) {
     const hairZone = dilate(visibleHairMask, width, height, HAIR_SEAM_MARGIN_PX);
     for (let index = 0; index < interior.length; index += 1) if (hairZone[index]) interior[index] = 0;
+  }
+  // A separated arm uncovers the backdrop between itself and the body as it
+  // swings. Gaps inside the area the arm sweeps are motion, not seams.
+  if (armSweepMask) {
+    for (let index = 0; index < interior.length; index += 1) if (armSweepMask[index]) interior[index] = 0;
   }
   let unexpectedSeams = 0;
   const seamByCapture = {};
@@ -524,6 +529,38 @@ export function visibleHairMaskFromLayers(layers, width, height, alphaThreshold 
     visible[index] = front[index] || (back[index] && !covered[index]) ? 1 : 0;
   }
   return visible;
+}
+
+// Wider than any arm swing the preview renderer produces.
+export const ARM_SWEEP_DEGREES = 30;
+export const ARM_SWEEP_MARGIN_PX = 4;
+
+/**
+ * Everything a separated arm layer covers while it turns about its shoulder
+ * pivot by up to ARM_SWEEP_DEGREES either way. `pivots` maps layer names to
+ * canvas points; layers without a pivot are ignored.
+ */
+export function armSweepMaskFromLayers(layers, width, height, pivots, alphaThreshold = 16) {
+  const sweep = new Uint8Array(width * height);
+  let any = false;
+  for (const layer of layers) {
+    const pivot = pivots[layer.name];
+    if (!pivot) continue;
+    const alpha = layerAlphaMask(layer, width, height, alphaThreshold);
+    const points = [];
+    alpha.forEach((value, index) => { if (value) points.push(index % width - pivot.x, Math.floor(index / width) - pivot.y); });
+    if (!points.length) continue;
+    any = true;
+    for (let degrees = -ARM_SWEEP_DEGREES; degrees <= ARM_SWEEP_DEGREES; degrees += 1) {
+      const c = Math.cos(degrees * Math.PI / 180), s = Math.sin(degrees * Math.PI / 180);
+      for (let i = 0; i < points.length; i += 2) {
+        const x = Math.round(pivot.x + points[i] * c - points[i + 1] * s);
+        const y = Math.round(pivot.y + points[i] * s + points[i + 1] * c);
+        if (x >= 0 && y >= 0 && x < width && y < height) sweep[y * width + x] = 1;
+      }
+    }
+  }
+  return any ? dilate(sweep, width, height, ARM_SWEEP_MARGIN_PX) : null;
 }
 
 export function dilate(mask, width, height, radius) {

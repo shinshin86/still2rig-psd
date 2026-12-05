@@ -39,6 +39,7 @@ export interface PsdMotionParameters {
   body: number;
   armY: number;
   armPos: number;
+  armFront: number;
   eyeSmile: number;
   eyeAngry: number;
   eyeSad: number;
@@ -184,6 +185,7 @@ export const PSD_MOTION_PARAMETER_DEFINITIONS: readonly PsdMotionParameterDefini
     { key: 'blush', label: '頬の赤らみ', group: 'eyes', min: 0, max: 1, step: 0.01 },
     { key: 'body', label: 'Body', group: 'face', min: -1, max: 1, step: 0.01 },
     { key: 'armY', label: 'Arm Y', group: 'face', min: -1, max: 1, step: 0.01 },
+    { key: 'armFront', label: 'Hands in front', group: 'face', min: 0, max: 1, step: 1 },
     {
       key: 'armPos',
       label: 'Arm position',
@@ -441,6 +443,7 @@ export const DEFAULT_PSD_MOTION_PARAMETERS: Readonly<PsdMotionParameters> = {
   body: 0,
   armY: 0,
   armPos: 0,
+  armFront: 0,
   eyeSmile: 0,
   eyeAngry: 0,
   eyeSad: 0,

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   SEAM_COLOR,
+  armSweepMaskFromLayers,
   changedPixels,
   evaluateMotionQa,
   evaluateExpressionCaptures,
@@ -160,6 +161,21 @@ test('counts QA background pixels that open inside the eroded silhouette', () =>
   // Background reaching in from outside (edge motion) is not an enclosed seam.
   paint(moving, 10, 40, 30, 42, SEAM_COLOR);
   assert.equal(seamPixels(moving, interior), 20);
+});
+
+test('an arm sweep covers the turned arm but not the far side of the body', () => {
+  // A 4x40 arm hanging from a shoulder at (50, 20) on a 120x120 canvas.
+  const width = 4, height = 40, data = new Uint8ClampedArray(width * height * 4);
+  for (let index = 3; index < data.length; index += 4) data[index] = 255;
+  const layers = [{ name: 'arm_right', left: 48, top: 20, imageData: { width, height, data } }, { name: 'topwear', left: 0, top: 0, imageData: { width: 1, height: 1, data: new Uint8ClampedArray(4) } }];
+  const sweep = armSweepMaskFromLayers(layers, 120, 120, { arm_right: { x: 50, y: 20 } });
+  const at = (x, y) => sweep[y * 120 + x];
+  assert.equal(at(50, 50), 1);
+  // Turned 25 degrees the hand is about 25 pixels to the side.
+  assert.equal(at(50 - Math.round(38 * Math.sin(25 * Math.PI / 180)), 20 + Math.round(38 * Math.cos(25 * Math.PI / 180))), 1);
+  assert.equal(at(50, 5), 0);
+  assert.equal(at(110, 50), 0);
+  assert.equal(armSweepMaskFromLayers(layers, 120, 120, {}), null);
 });
 
 test('erodes a square mask by the requested radius', () => {

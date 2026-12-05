@@ -10,7 +10,7 @@ const parameterRanges = {
   weightShift: signed, weightShiftFollow: unit, armSpreadLeft: unit, armSpreadRight: unit,
   conversationMotion: unit, detailMotion: unit, detailClothRoot: [0, .85], detailSkirt: unit, detailHairLag: unit, detailClothLag: unit, detailGaze: unit, detailHair: unit,
   detailShoulder: unit, detailChest: unit, detailCloth: unit, detailAccessory: unit, detailOrnamentRoot: [0, .9],
-  ...trackingRanges, eyeAngry: unit, eyeSad: unit, eyeSurprised: unit, eyeShy: unit, eyeFlustered: unit, eyeHalf: unit,  mouthFrown: unit, eyeSmile: unit, eyeSmileL: unit, eyeSmileR: unit, browWorry: unit, browAngry: unit, browFlat: unit, upperLid: unit, lidTilt: signed, eyeWide: unit, eyeNarrow: unit, eyeWinkL: unit, eyeWinkR: unit, blush: unit, tears: unit, sweat: unit, angerMark: unit, armY: signed, armPos: signed, irisScale: [0.5, 1.3], eyeEase: unit,
+  ...trackingRanges, eyeAngry: unit, eyeSad: unit, eyeSurprised: unit, eyeShy: unit, eyeFlustered: unit, eyeHalf: unit,  mouthFrown: unit, eyeSmile: unit, eyeSmileL: unit, eyeSmileR: unit, browWorry: unit, browAngry: unit, browFlat: unit, upperLid: unit, lidTilt: signed, eyeWide: unit, eyeNarrow: unit, eyeWinkL: unit, eyeWinkR: unit, blush: unit, tears: unit, sweat: unit, angerMark: unit, armY: signed, armPos: signed, armFront: unit, irisScale: [0.5, 1.3], eyeEase: unit,
   eyeCY: signed, eyeCAng: signed, eyeScaleL: [0.5, 1.5], eyeScaleR: [0.5, 1.5],
   browAngL: signed, browAngR: signed, browAngSym: signed,
   expressionMouthOpen: unit, mouthLaugh: unit, mouthRound: unit, mouthCY: signed, mouthEase: unit, mouthCAng: signed, mouthScale: [0.5, 1.5],

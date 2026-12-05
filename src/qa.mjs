@@ -292,7 +292,19 @@ export function runQa({ psdFile, layerDir, buildReportFile, reportFile }) {
     lowerBodyOrder: before('legwear', 'footwear') && ['legwear', 'footwear'].every(name =>
       ['bottomwear', 'topwear', 'neck', 'face'].every(front => before(name, front))),
     armsBehindTopwear: before('handwear', 'topwear'),
-    bodyBehindNeck: before('topwear', 'neck') && before('handwear', 'neck'),
+    bodyBehindNeck: ['topwear', 'handwear', 'arm_right', 'arm_left'].every(name => before(name, 'neck')),
+    ...(names.some(name => name === 'arm_right' || name === 'arm_left') ? {
+      armLayerOrder: positions.has('arm_right') && positions.has('arm_left') &&
+        ['arm_right', 'arm_left'].every(name => before('topwear', name) && before(name, 'face')) &&
+        before('arm_right', 'arm_left'),
+    } : {}),
+    ...(positions.has('arm_right_front') || positions.has('arm_left_front') ? {
+      frontArmLayers: ['arm_right', 'arm_left', 'arm_right_front', 'arm_left_front'].every(name => positions.has(name)) &&
+        positions.get('arm_right_front') === positions.get('arm_left') + 1 &&
+        positions.get('arm_left_front') === positions.get('arm_right_front') + 1 &&
+        before('arm_left_front', 'neck') && before('arm_left_front', 'face') &&
+        ['arm_right_front', 'arm_left_front'].every(name => psd.layers[positions.get(name)].hidden),
+    } : {}),
     neckBehindFace: before('neck', 'face'),
     facePartsInFront: ['eyewhite', 'irides', 'eyelash', 'eyebrow', ...expressions.filter(item => item.requiredForProduction || item.prompt === null || item === mouthReference).map(item => item.name)].every((name) => before('face', name)),
     frontHairInFront: ['face', 'eyewhite', 'irides', ...expressions.filter(item => item.checkFrontHair && (item.requiredForProduction || item.prompt === null || item === mouthReference)).map(item => item.name)].every((name) => before(name, 'front hair')),

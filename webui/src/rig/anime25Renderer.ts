@@ -22,6 +22,8 @@ import { composeTrackedExpression, morphClosedWink, shapeBrow, shapeUpperLid, sh
  */
 import type { TrackingInput } from '../tracking/pose.mjs';
 import type { Anime25RigLayer, Anime25RigResult } from './anime25Rig';
+import { ARM_FRONT_HANDOFF_DEGREES, ARM_INWARD_DEGREES, armParameterDegrees, armBend, isArmLayer, isFrontArmLayer, locateArm, raiseAngle, swingArm, type ArmSupport } from './armSwing.mjs';
+import { advanceArmSpring, advanceIdleChoreography, createIdleChoreography, type IdleChoreography } from './idleChoreography.mjs';
 import { morphSmile, raiseLowerLid, resolveEyeExpression, smileInkVisibility, upperLidY } from './eyeExpression.mjs';
 import {
   createPsdMotionProfileRuntime,
@@ -97,6 +99,7 @@ interface RenderLayer extends Anime25RigLayer {
   mount?: MotionMount;
   pendantMounts?: Map<Pendant, MotionMount>;
   shoulderWeights?: Float32Array;
+  arm?: { support: ArmSupport; bend: Float32Array; spring: { angle: number; velocity: number }; front: boolean; visible: boolean };
   pendantVertices?: (Pendant | undefined)[];
   detailPart: DetailPart;
   secondaryWeights?: Float32Array;
@@ -158,6 +161,9 @@ interface AnimationState extends Partial<ReturnType<ExtendedAvatarMotion['snapsh
   speechWidth?: number;
   current: MotionParams; blinkT: number; nextBlink: number; nextRandom: number;
   randomTarget: { ax: number; ay: number; az: number; bd: number; ex: number; ey: number };
+  idle?: IdleChoreography;
+  armSprings?: Map<string, { angle: number; velocity: number }>;
+  armPose?: { front: boolean; leaving: boolean; started: number };
   bounce: { x: number; v: number; dy: number };
   springs: Map<string, StrandSpring[]>;
 }
@@ -171,6 +177,8 @@ export interface Anime25RigAvatar {
   hasHangingHeadwear: () => boolean;
   hasAuthoredHem: () => boolean;
   hasWeightShift: () => boolean;
+  hasArms: () => boolean;
+  hasFrontArms: () => boolean;
   setFaceInspectionCapture: (enabled: boolean) => void;
   getFaceInspectionFrame: () => { width: number; height: number; data: Uint8ClampedArray } | null;
   setEyeExpressionTarget: (values: Partial<PsdMotionParameters> | null) => void;
@@ -414,6 +422,10 @@ function baseFadeAlpha(
   hasEyeClose: Record<'L' | 'R', boolean>, hasEyeSmile: Record<'L' | 'R', boolean>,
   mouthDrawing: string, hasEyeAngry: Record<'L' | 'R', boolean>,
 ): number {
+  // The second arm pose is an alternative drawing, hidden in the PSD. It must
+  // never be drawn together with the hanging arms.
+  if (layer.arm) return layer.arm.visible ? 1 : 0;
+  if (isFrontArmLayer(layer.bn)) return 0;
   const requestedWink = layer.side === 'L' ? params.eyeWinkL : params.eyeWinkR;
     const hasSmile = Boolean(layer.side && hasEyeSmile[layer.side as 'L'|'R']);
     const wink = hasSmile ? 0 : requestedWink;
@@ -465,7 +477,8 @@ function createRenderLayer(
   layer.bn = baseRigName(layer.name);
   layer.detailPart = motion ? detailPart(layer.bn) : 'other';
 
-  const cell = (layer.phys ? 30 : 42) * Math.max(0.6, canvasWidth / 768);
+  // Arms bend near the shoulder, so they need a finer grid than other cloth.
+  const cell = (layer.phys ? 30 : isArmLayer(layer.bn) ? 22 : 42) * Math.max(0.6, canvasWidth / 768);
   const eyeGrid = layer.fade === 'eyeOpen' || layer.fade === 'eyeClose' || layer.fade === 'eyeSmile' || layer.bn === 'eyebrow' || layer.fade === 'tears' ? 40 :
     layer.bn.startsWith('mouth_') ? 40 : 2;
   const minWidth = pendants?.reduce((min, shape) => Math.min(min, shape.right - shape.left), Infinity) ?? Infinity;
@@ -771,6 +784,28 @@ function createRenderer(
   const layers = rig.layers
     .map((layer) => createRenderLayer(gl, layer, canvasWidth, canvasHeight, anchors, motion))
     .filter((layer): layer is RenderLayer => Boolean(layer));
+  for (const layer of layers) {
+    const front = isFrontArmLayer(layer.bn);
+    if (!front && !isArmLayer(layer.bn)) continue;
+    const support = locateArm(layer, neckPivot.cx);
+    if (!support) continue;
+    const bend = new Float32Array(layer.base.length / 2);
+    for (let i = 0; i < bend.length; i += 1) bend[i] = armBend(support, layer.base[2 * i], layer.base[2 * i + 1]);
+    // The front pose is drawn as it should rest; only the hanging arms turn in.
+    if (front) support.rest = 0;
+    layer.arm = { support, bend, spring: { angle: 0, velocity: 0 }, front, visible: !front };
+  }
+  // The hands-in-front drawing replaces both hanging arms. Switching only
+  // while the arms are moving hides the cut; the two drawings are never
+  // shown together or blended.
+  const hasFrontArms = layers.some(layer => layer.arm?.front) && layers.some(layer => layer.arm && !layer.arm.front);
+  const armPose = { front: false, leaving: false, started: 0 };
+  // Degrees the hands are lifted away from the body this frame, before the
+  // arm springs add their lag.
+  let armRaise = 0;
+  let idle = createIdleChoreography();
+  const idleValues = { ax: 0, ay: 0, az: 0, bd: 0, ex: 0, ey: 0, arm: 0, front: 0 };
+  const armPoint = new Float32Array(2);
   const measuredBody = motion ? measureBody(layers, anchors) : null;
   // With neither joint covered by paint, even a small change of pivot can
   // expose the background. Keep the existing pose and followers for this rig.
@@ -1089,6 +1124,11 @@ function createRenderer(
       let x = base[index];
       let y = base[index + 1];
       const vertex = index >> 1;
+      if (layer.arm && layer.arm.spring.angle) {
+        swingArm(layer.arm.support, layer.arm.bend[vertex], x, y, layer.arm.spring.angle, armPoint);
+        x = armPoint[0];
+        y = armPoint[1];
+      }
       // At the cut edge the shirt and the painted arm share one body motion.
       const shirtFreedom = layer.armJoint?.clearance[vertex] ?? 1;
       const depth = layer.armJoint
@@ -1501,50 +1541,57 @@ function createRenderer(
       ? activeIntensity
       : 0;
     const physicsIntensity = profile.automation.physics ? activeIntensity : 0;
+    // Idle acting replaces the old random look targets and runs whenever the
+    // idle motion is on.
+    const actingIntensity = Math.max(idleIntensity, randomIntensity);
 
+    // With idle acting on, the continuous sway is only a faint undertone;
+    // the visible motion comes from held poses and quick eased moves.
+    const sway = actingIntensity > 0 ? .12 : 1;
     target.angleX +=
+      sway *
       idleIntensity *
       motionTuning.idleHeadScale *
       IDLE_SWAY_SCALE *
       (0.13 * Math.sin(time * 0.42) + 0.05 * Math.sin(time * 1.13));
     target.angleY +=
-      idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.08 * Math.sin(time * 0.31 + 1.7);
+      sway * idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.08 * Math.sin(time * 0.31 + 1.7);
     target.angleZ +=
-      idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.07 * Math.sin(time * 0.23 + 0.5);
+      sway * idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.07 * Math.sin(time * 0.23 + 0.5);
     // In the extended pose the torso leans toward the side taking the weight.
-    const idleBody = idleIntensity * motionTuning.idleScale *
+    const idleBody = sway * idleIntensity * motionTuning.idleScale *
       (motion ? Math.sin(time * .64) : Math.sin(time * .19 + 2.1));
     target.body += idleBody * (motion ? .55 : IDLE_SWAY_SCALE * .1);
 
     motion?.gaze(target, profile.parameters, trackingInput, idleIntensity * motionTuning.idleHeadScale, time);
-    if (randomIntensity > 0 && now > nextRandom) {
-      nextRandom = now + 1400 + Math.random() * 2600;
-      randomTarget.ax = (Math.random() * 2 - 1) * 0.75;
-      randomTarget.ay = (Math.random() * 2 - 1) * 0.55;
-      randomTarget.az = (Math.random() * 2 - 1) * 0.5;
-      randomTarget.bd = (Math.random() * 2 - 1) * 0.45;
-      randomTarget.ex = (Math.random() * 2 - 1) * 0.8;
-      randomTarget.ey = (Math.random() * 2 - 1) * 0.5;
-    }
+    if (actingIntensity > 0) {
+      advanceIdleChoreography(idle, time, 1, Math.random, idleValues);
+      randomTarget.ax = idleValues.ax;
+      randomTarget.ay = idleValues.ay;
+      randomTarget.az = idleValues.az;
+      randomTarget.bd = idleValues.bd;
+      randomTarget.ex = idleValues.ex;
+      randomTarget.ey = idleValues.ey;
+    } else { idleValues.arm = 0; idleValues.front = 0; }
 
     target.angleX = clamp(
-      target.angleX + randomTarget.ax * randomIntensity,
+      target.angleX + randomTarget.ax * actingIntensity,
       -1,
       1,
     );
     target.angleY = clamp(
-      target.angleY + randomTarget.ay * randomIntensity,
+      target.angleY + randomTarget.ay * actingIntensity,
       -1,
       1,
     );
     target.angleZ = clamp(
-      target.angleZ + randomTarget.az * randomIntensity,
+      target.angleZ + randomTarget.az * actingIntensity,
       -1,
       1,
     );
-    target.body = clamp(target.body + randomTarget.bd * randomIntensity, -1, 1);
-    target.eyeX = clamp(target.eyeX + randomTarget.ex * randomIntensity, -1, 1);
-    target.eyeY = clamp(target.eyeY + randomTarget.ey * randomIntensity, -1, 1);
+    target.body = clamp(target.body + randomTarget.bd * actingIntensity, -1, 1);
+    target.eyeX = clamp(target.eyeX + randomTarget.ex * actingIntensity, -1, 1);
+    target.eyeY = clamp(target.eyeY + randomTarget.ey * actingIntensity, -1, 1);
 
     if (
       motionEnabled &&
@@ -1660,6 +1707,41 @@ function createRenderer(
       idleIntensity * motionTuning.breathScale *
         (0.5 + 0.5 * Math.sin((time * 2 * Math.PI) / 3.4 - 0.6)) -
       dragInertia.y * 0.14 * motionTuning.dragScale;
+    // Idle gestures and the slider lift the hands; each breath adds a trace.
+    armRaise = idleValues.arm * actingIntensity + idleIntensity * params.breath * .6;
+    // Gravity keeps a hanging arm closer to vertical while the torso leans,
+    // and the spring makes it lag, overshoot a little and settle.
+    const bodyDegrees = params.body * 0.028 * 180 / Math.PI;
+    const wantFront = hasFrontArms && (params.armFront >= .5 || idleValues.front * actingIntensity >= .5);
+    if (wantFront !== armPose.front && !armPose.leaving) { armPose.leaving = true; armPose.started = time; }
+    // Leaving the hanging pose the hands swing in; leaving the front pose
+    // they open out. The other drawing enters from the matching side.
+    const handoff = (arm: NonNullable<RenderLayer['arm']>, entering: boolean) =>
+      arm.front ? ARM_FRONT_HANDOFF_DEGREES : -arm.support.rest - ARM_INWARD_DEGREES - (entering ? 0 : 3);
+    const swing = Math.abs(dragInertia.x) * 4 * motionTuning.dragScale;
+    let settled = true;
+    for (const layer of layers) {
+      const arm = layer.arm;
+      if (!arm || arm.front !== armPose.front) continue;
+      let lift = arm.front ? idleIntensity * params.breath * .4
+        : Math.max(-arm.support.rest - ARM_INWARD_DEGREES,
+          armParameterDegrees(params.armY, arm.support.rest) + armRaise + swing);
+      if (armPose.leaving) lift = handoff(arm, false);
+      const target = raiseAngle(arm.support, lift) - bodyDegrees * .65;
+      advanceArmSpring(arm.spring, target, dt);
+      if (Math.abs(arm.spring.angle - target) > 1.5) settled = false;
+    }
+    if (armPose.leaving && (settled || time - armPose.started > .35)) {
+      armPose.front = !armPose.front;
+      armPose.leaving = false;
+      for (const layer of layers) {
+        const arm = layer.arm;
+        if (!arm || arm.front !== armPose.front) continue;
+        arm.spring.angle = raiseAngle(arm.support, handoff(arm, true)) - bodyDegrees * .65;
+        arm.spring.velocity = 0;
+      }
+    }
+    for (const layer of layers) if (layer.arm) layer.arm.visible = hasFrontArms ? layer.arm.front === armPose.front : !layer.arm.front;
 
     if (motion && params.poseStrength !== 1) {
       const strength = params.poseStrength;
@@ -1917,6 +1999,8 @@ function createRenderer(
   return {
     runtimeKind: motion ? 'extended' : 'original',
     hasWeightShift: () => weightSupport !== null,
+    hasArms: () => layers.some(layer => layer.arm && !layer.arm.front),
+    hasFrontArms: () => hasFrontArms,
     hasAuthoredHem: () => layers.some(layer => layer.surface?.regions.some(binding => binding.region.material === 'hem')),
     hasHangingHeadwear: () => headwearMeshes.length > 0 || layers.some(layer => layer.bn === 'headwear' && layer.surface),
     setFaceInspectionCapture(enabled) {
@@ -2035,6 +2119,7 @@ function createRenderer(
         randomTarget.bd = 0;
         randomTarget.ex = 0;
         randomTarget.ey = 0;
+        idle = createIdleChoreography();
       }
     },
     setMotionProfile(profile: PsdMotionProfile) {
@@ -2086,7 +2171,8 @@ function createRenderer(
       const regionStates = new Map(layers.filter(l => l.surface).map(l => [l.name, l.surface!.regions.map(b => structuredClone(b.state))]));
       return { ...motion?.snapshot(), regionStates, shoulderState: { ...shoulderState }, mountStates: mounts.map(mount => structuredClone(mount.state)), speechWidth, current: { ...current }, breezePhase, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
         eyeSlots:{L:eyeSlots.L.getSnapshot(),R:eyeSlots.R.getSnapshot()},
-        randomTarget: { ...randomTarget }, bounce: { ...bounce },
+        randomTarget: { ...randomTarget }, bounce: { ...bounce }, idle: structuredClone(idle),
+        armSprings: new Map(layers.filter(l => l.arm).map(l => [l.name, { ...l.arm!.spring }])), armPose: { ...armPose },
         springs: new Map(layers.map(layer => [layer.name, structuredClone(layer.spr ?? [])])) };
     },
     setAnimationState(state) {
@@ -2103,6 +2189,10 @@ function createRenderer(
       if(state.eyeSlots)for(const side of ['L','R'] as const)eyeSlots[side].restore(state.eyeSlots[side]);
       else if(state.eyeDrawings)for(const side of ['L','R'] as const)eyeSlots[side].setState(state.eyeDrawings[side]);
       Object.assign(current, state.current); Object.assign(randomTarget, state.randomTarget); Object.assign(bounce, state.bounce);
+      if (state.idle) idle = structuredClone(state.idle);
+      for (const layer of layers) if (layer.arm) Object.assign(layer.arm.spring, state.armSprings?.get(layer.name) ?? { angle: 0, velocity: 0 });
+      Object.assign(armPose, state.armPose ?? { front: false, leaving: false, started: 0 });
+      for (const layer of layers) if (layer.arm) layer.arm.visible = hasFrontArms ? layer.arm.front === armPose.front : !layer.arm.front;
       blinkT = state.blinkT; nextBlink = state.nextBlink; nextRandom = state.nextRandom;
       for (const layer of layers) {
         const springs = state.springs.get(layer.name);

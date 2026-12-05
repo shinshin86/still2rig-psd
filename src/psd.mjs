@@ -201,7 +201,7 @@ export function buildPsd({ layerDir, output, reportFile, motionRegions, previewP
     if (!hasVisiblePixels(data.data, expressions.some(item => item.name === target && item.extraction === 'soft') ? 0 : 16)) continue;
     if (!width) ({ width, height } = data);
     if (data.width !== width || data.height !== height) throw new Error(`Layer dimensions differ: ${path.basename(item.source)}`);
-    layers.push({ name: target, left: 0, top: 0, right: width, bottom: height, imageData: data });
+    layers.push({ name: target, left: 0, top: 0, right: width, bottom: height, imageData: data, hidden: item.hidden === true });
   }
   const names = layers.map((layer) => layer.name);
   const missingProduction = productionTargets.filter((target) => !names.includes(target));
@@ -210,7 +210,7 @@ export function buildPsd({ layerDir, output, reportFile, motionRegions, previewP
     .filter((target) => names.includes(target))
     .map((layer) => ({ layer, provenance: 'derived-preview' }));
   fs.mkdirSync(path.dirname(output), { recursive: true });
-  const psd = { width, height, imageData: composite(layers, width, height), children: layers };
+  const psd = { width, height, imageData: composite(layers.filter(layer => !layer.hidden), width, height), children: layers };
   if (motionRegions !== undefined) psd.imageResources = { xmpMetadata: encodeMotionRegions(motionRegions, width, height, names) };
   fs.writeFileSync(output, writePsdBuffer(psd));
   const check = readPsd(new Uint8Array(fs.readFileSync(output)), {
@@ -248,6 +248,7 @@ export function inspectPsd(file) {
   return {
     width: psd.width,
     height: psd.height,
-    layers: (psd.children || []).map((layer) => ({ name: layer.name, left: layer.left || 0, top: layer.top || 0, imageData: layer.imageData })),
+    layers: (psd.children || []).map((layer) => ({ name: layer.name, left: layer.left || 0, top: layer.top || 0,
+      imageData: layer.imageData, hidden: Boolean(layer.hidden) })),
   };
 }

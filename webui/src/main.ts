@@ -392,7 +392,8 @@ const PARAMETER_LABELS: Partial<Record<PsdMotionParameterName, string>> = {
   angleY: '顔の上下向き',
   angleZ: '顔の傾き',
   body: '上半身の傾き',
-  armY: '腕の上下',
+  armY: '腕の上げ下げ',
+  armFront: '手を体の前で重ねる',
   armPos: '腕の位置',
   eyeSmile: '笑い目',
   eyeSmileL: '左目の笑い目',
@@ -598,7 +599,7 @@ function createAdvancedParameterControls(): void {
     for (const definition of groupDefinitions) {
       const item = document.createElement('label');
       item.className = 'advanced-item';
-      if (definition.key === 'armY' || definition.key === 'armPos') item.dataset.originalOnly = '';
+      if (definition.key === 'armY' || definition.key === 'armPos' || definition.key === 'armFront') item.dataset.originalOnly = definition.key;
       const heading = document.createElement('span');
       heading.className = 'field-head';
       const name = document.createElement('span');
@@ -1520,8 +1521,12 @@ function syncRuntimeControls(kind: AvatarRuntimeKind): void {
   for (const element of document.querySelectorAll<HTMLElement>('[data-extended-only]')) {
     element.hidden = kind !== 'extended';
   }
+  // A PSD with separate arm layers can raise its arms in either motion style.
+  const arms = avatar?.hasArms() ?? false, frontArms = avatar?.hasFrontArms() ?? false;
   for (const element of advancedParameterGroups.querySelectorAll<HTMLElement>('[data-original-only]')) {
-    element.hidden = kind !== 'original';
+    const key = element.dataset.originalOnly;
+    element.hidden = key === 'armFront' ? !frontArms
+      : kind !== 'original' && !(arms && key === 'armY');
   }
   let total = 0;
   for (const group of advancedParameterGroups.querySelectorAll<HTMLElement>('.parameter-group')) {
@@ -1815,14 +1820,15 @@ async function activatePsd(
     avatar.setEyeOpen(1);
     avatar.setMouthOpen(0);
   } else {
-    selectMode('static');
+    // Start with the whole body moving so a new PSD is first seen alive.
+    selectMode('idle-physics');
     api.setState(eyeOpen, mouthOpen);
   }
   syncControls();
   if (!options.editorRefresh) statusNode.textContent = '準備完了';
   reportNode.textContent = JSON.stringify({ summary: detection.summary, anchors: detection.rig.anchors }, null, 2);
   if (!options.editorRefresh) {
-    api.setLabel('PSD読み込み完了', '「全身を動かす」で待機モーションを再生できます。', 1);
+    api.setLabel('PSD読み込み完了', '全身の待機モーションを再生しています。「止める」で止められます。', 1);
   }
   document.body.dataset.fileLoadState = 'ready';
 }
