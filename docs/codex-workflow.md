@@ -75,8 +75,10 @@ PSD only after the repaired build passes structural QA.
 
 The default layer order is documented in `docs/quality-gates.md`. An override
 can replace an existing layer image, but it cannot split one arm into separate
-back and front depth pieces. A pose that crosses a hand over the torso requires
-new source pieces and an extended layer contract instead of an order-only fix.
+back and front depth pieces. To move the arms, separate them with
+`arm-requests`, `arm-import` and `repair --arm-layers`. A pose that crosses the
+hands over the torso is a separate drawing, added with `arm-requests --front`,
+`arm-import --front` and `repair --arm-front-layers`, rather than an order-only fix.
 
 ## 7. Preview
 

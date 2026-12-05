@@ -37,8 +37,16 @@ window.addEventListener('pagehide', event => {
 });
 ```
 
-`loadAvatar` starts idle motion and automatic blinking. It rejects if the PSD
-cannot be read, lacks a face layer, or WebGL is unavailable. Use a separate
+`loadAvatar` starts idle motion and automatic blinking. Idle motion holds a
+pose, then moves quickly to the next, with the eyes leading and the head, torso
+and arms following. If the PSD has separated `arm_right` and `arm_left` layers,
+the arms turn about the shoulders, rest a little closer to the body when drawn
+held far out, and trail the body's movement. A hidden hands-in-front pose
+(`arm_right_front`, `arm_left_front`) is used from time to time during idle
+motion.
+
+`loadAvatar` rejects if the PSD cannot be read, lacks a face layer, or WebGL is
+unavailable. Use a separate
 canvas for each active avatar. Call `dispose()` when removing or replacing one.
 
 | Method | Input |
