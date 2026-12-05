@@ -8,7 +8,7 @@ from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
 from PIL import Image, ImageChops, ImageDraw
 from split_common import validate_landmarks, row_fill, flat_palette, darkest_path, unmatte_white, square_pad, square_unpad
-from split_layers import foreground_mask, move_shadows, conserve_visible_pixels, ORDER
+from split_layers import foreground_mask, move_shadows, conserve_visible_pixels, ORDER, declared_background_gaps, background_gap_candidates
 from split_peel import peeled_layers
 from split_ownership import nearest_labels, snap_boundaries, assemble_owned, constrain_completed_labels, assemble_completed, protect_face_owners, match_hidden_rear_hair, COLORS
 from split_refinement import resolve_missing,refine_layers,prioritize_removed_hair,source_skin_mask,extend_crown_to_outline,transfer_fringe_shadows,fringe_face_scope,clean_fringe_fragments
@@ -165,6 +165,38 @@ class Rules(unittest.TestCase):
         fg,_=foreground_mask(source,lm)
         self.assertEqual(fg.getpixel((50,18)),255)
         self.assertEqual(fg.getpixel((10,18)),0)
+
+    def test_declared_background_gap_below_collar_is_removed_and_white_garment_kept(self):
+        # Two dark legs enclose a white gap; a white panel below the collar is a garment.
+        source=Image.new('RGB',(100,120),'white');d=ImageDraw.Draw(source)
+        d.rectangle((20,98,80,119),fill=(40,30,30));d.rectangle((44,104,56,115),fill='white')
+        d.rectangle((24,100,34,110),fill='white')
+        lm=landmarks()
+        fg,_=foreground_mask(source,lm)
+        self.assertEqual(fg.getpixel((50,110)),255)
+        candidates=background_gap_candidates(source,lm,minimum_pixels=20)
+        self.assertEqual({tuple(c['point']) for c in candidates},{(24,100),(44,104)})
+        lm['backgroundGaps']=[[50,110]]
+        validate_landmarks(lm,source.size)
+        fg,report=foreground_mask(source,lm)
+        self.assertEqual(fg.getpixel((50,110)),0)
+        self.assertEqual(fg.getpixel((29,105)),255)
+        self.assertEqual(report['declaredBackgroundGapPixels'],13*12)
+        self.assertEqual([c['point'] for c in background_gap_candidates(source,lm,minimum_pixels=20)],[[24,100]])
+        with self.assertRaisesRegex(ValueError,'背景色ではありません'):
+            declared_background_gaps(source,{**lm,'backgroundGaps':[[30,115]]},strict=True)
+
+    def test_declared_gap_edges_are_unmatted_like_the_outer_backdrop(self):
+        im=Image.new('RGB',(50,50),'white');d=ImageDraw.Draw(im)
+        d.rectangle((5,5,44,44),fill=(150,120,100));d.rectangle((6,6,43,43),fill=(45,20,10))
+        d.rectangle((20,20,29,29),fill=(150,120,100));d.rectangle((22,22,27,27),fill='white')
+        fg=Image.new('L',im.size);d=ImageDraw.Draw(fg)
+        d.rectangle((5,5,44,44),fill=255);d.rectangle((22,22,27,27),fill=0)
+        gaps=Image.new('L',im.size);ImageDraw.Draw(gaps).rectangle((22,22,27,27),fill=255)
+        result=unmatte_white(im,fg,edge_width=2,open_gaps=gaps)
+        self.assertLess(result.getpixel((21,25))[3],255)
+        flat=Image.new('RGBA',im.size,'white');flat.alpha_composite(result)
+        self.assertLessEqual(max(hi for lo,hi in ImageChops.difference(flat.convert('RGB'),im).getextrema()),1)
 
     def test_undeclared_accessory_labels_cannot_claim_face_artwork(self):
         from split_accessories import constrain_accessory_labels
