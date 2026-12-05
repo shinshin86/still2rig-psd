@@ -11,7 +11,7 @@ import shutil
 from collections import deque
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 
 from expression_definitions import load_expressions
@@ -235,7 +235,23 @@ def main() -> None:
                 # Source-conserving white-matte recovery deliberately encodes
                 # faint edge coverage. Removing it breaks the white composite.
             else:
-                cleaned.putalpha(image.getchannel("A").point(lambda value: value if value > args.alpha_threshold else 0))
+                thresholded = image.getchannel("A").point(lambda value: value if value > args.alpha_threshold else 0)
+                original = conserved.get('originals', {}).get(name) if conserved else None
+                if original:
+                    original_file = Path(original['file'])
+                    if hashlib.sha256(original_file.read_bytes()).hexdigest() != original['sha256']:
+                        raise ValueError('Conserved original hash changed: '+name)
+                    # Keep faint coverage only on pixels identical to the
+                    # conserved original; redrawn pixels are cleaned as usual.
+                    reference = Image.open(original_file).convert("RGBA")
+                    if reference.size != image.size:
+                        raise ValueError(f"layer dimensions differ: {name}={image.size}, original={reference.size}")
+                    differs = Image.new("L", image.size)
+                    for channel in ImageChops.difference(image, reference).split():
+                        differs = ImageChops.lighter(differs, channel)
+                    differs = differs.point(lambda value: 255 if value else 0)
+                    thresholded = Image.composite(thresholded, image.getchannel("A"), differs)
+                cleaned.putalpha(thresholded)
             meaningful = sum(value > args.alpha_threshold for value in cleaned.getchannel("A").tobytes())
         else:
             cleaned, meaningful = clean_alpha(image, args.alpha_threshold, args.minimum_component_pixels)
@@ -257,7 +273,6 @@ def main() -> None:
 
     adopted_registration = None
     if args.adopted_eye_proof:
-        from PIL import ImageChops
         from overlay_expression import register_adopted_closed_eyes
         proof = json.loads(args.adopted_eye_proof.read_text())
         if hashlib.sha256(Path(proof['source']).read_bytes()).hexdigest() != proof['inputSha256'] or hashlib.sha256(Path(proof['adopted']).read_bytes()).hexdigest() != proof['adoptedSha256']:

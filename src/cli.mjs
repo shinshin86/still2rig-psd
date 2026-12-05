@@ -266,10 +266,18 @@ function inspectArtifacts({ root, options, layerDir, reportsRoot }) {
       if (conservedDirectory && (!valid || !outputLayers.length || unchanged.length !== outputLayers.length)) {
         throw new Error('Conserved overrides changed; rebuild split-rig-layers before assembly.');
       }
-      if (valid && unchanged.length) {
+      // A replaced layer keeps faint coverage only where its pixels still
+      // match the original, so redrawing one area leaves the rest intact.
+      const originals = outputLayers.filter(([name,hash]) => !unchanged.some(([kept]) => kept === name) &&
+        fs.existsSync(path.join(directory,`${name}.png`)) &&
+        fs.existsSync(path.resolve(PROJECT_ROOT,conserved.layers,`${name}.png`)) &&
+        sha256File(path.resolve(PROJECT_ROOT,conserved.layers,`${name}.png`)) === hash);
+      if (valid && (unchanged.length || originals.length)) {
         const proof = path.join(reportsRoot,'conserved-alpha-source.json');
         writeJson(proof,{ reportSha256:sha256File(path.resolve(PROJECT_ROOT,conserved.report)),
-          files:Object.fromEntries(unchanged.map(([name,hash])=>[`${name}.png`,hash])) });
+          files:Object.fromEntries(unchanged.map(([name,hash])=>[`${name}.png`,hash])),
+          originals:Object.fromEntries(originals.map(([name,hash])=>[`${name}.png`,
+            { file:path.relative(PROJECT_ROOT,path.resolve(PROJECT_ROOT,conserved.layers,`${name}.png`)), sha256:hash }])) });
         inspectArgs.push('--conserved-alpha-proof',proof);
       }
     }

@@ -251,7 +251,8 @@ Explicit directories take precedence; `--no-layer-overrides` and
 `--no-expressions` deliberately remove their respective sources.
 To fix only some layers, copy the `split-rig-layers` output and replace those
 files. Layers whose files are byte-identical to that output keep their faint
-edge coverage; replaced layers drop alpha below the cleanup threshold.
+edge coverage. In a replaced layer, pixels identical to the original keep it
+too; only redrawn pixels drop alpha below the cleanup threshold.
 `inheritedOptions` identifies the reused sources. Legacy records require all
 recorded inputs in their conventional directories; unresolved inputs stop
 repair. Supplied layer overrides retain tiny components, including highlights
