@@ -59,6 +59,7 @@ browsing. Symlinks in output directories are not served.
 - PSD drag-and-drop and file-picker input
 - Separate **Check motion**, **Fix overlaps**, and **Camera motion** tabs
 - Plain-language front/back fixes for arms, clothing, face, and front hair
+- Shoulder-pivoted arm motion and a drawn hands-in-front pose for PSDs with separated arm layers
 - Alpha-aware canvas click selection with overlap candidates and visible selection feedback
 - One-step front/back movement, desktop drag sorting with a visible insertion target,
   undo, reset, and original/edited comparison
@@ -81,7 +82,10 @@ part in **重なりを直す** reveals it without changing the motion settings.
 ## Choose how a PSD moves
 
 In **動きを確認**, a new PSD opens with **Still2Rig PSD Runtime** selected under
-**動きの方式**. In **待機モーション**, select **全身を動かす** for continuous playback. Adjust body sway, head turns and breathing independently, then select **止める** to stop.
+**動きの方式**. The whole-body idle motion (**全身を動かす** in **待機モーション**) starts as soon as the PSD opens; select **止める** to stop it. Adjust body sway, head turns and breathing independently.
+Idle motion holds a pose, then moves quickly to the next one, such as a look
+aside, a head tilt or a small lift of the hands. Each move eases in and out, the
+eyes lead, and the head, torso and arms follow a moment later.
 Choose **従来版（アニメ2.5Dリグ）** to compare the original motion.
 The shoulders, upper garment, loose fabric and hair tips respond to breathing
 and changes in direction. Adjust the hair and fabric response time, how much
@@ -94,7 +98,16 @@ settings for the same PSD in this browser. The stream view follows the preview's
 selection.
 
 Under **細かい設定 → 重心**, shift the character's weight to either side.
-Arms follow the body in their drawn pose. A cropped bust uses a smaller weight shift.
+Arms drawn on the body layers follow the body in their drawn pose. A cropped bust uses a smaller weight shift.
+
+A PSD with separated `arm_right` and `arm_left` layers turns each arm about its
+shoulder. Arms drawn held far out rest part of the way in toward the thighs, and
+arms drawn hanging rest as drawn. The arms lift or come in during idle gestures,
+trail the body, and overshoot slightly before settling. **細かい設定 → 腕の上げ下げ**
+moves them from that resting pose. When the PSD also has the hidden
+`arm_right_front` and `arm_left_front` layers, **手を体の前で重ねる** switches to
+that drawing while the arms move. The two drawings are never shown together.
+See the repository README for how to separate the arms.
 When the renderer detects two foot contacts, both feet stay planted as the body leans.
 The knee on the loaded side stays closer to its ankle, while the other knee moves inward.
 The PSD exporter accepts optional `legwear.png` and `footwear.png` artwork for separate leg and shoe layers.
@@ -139,7 +152,7 @@ browser loads the PSD directly from your site.
 The PSD URL is relative to `embed.html`, including when the host page is on
 another origin. Serve the player and PSD from the same origin. The player
 starts in extended mode with breathing, idle motion, automatic blinking, and
-hair and clothing motion where the PSD has the corresponding layers. In extended
+hair, clothing and arm motion where the PSD has the corresponding layers. In extended
 mode, move the pointer over the character or touch a spot in the image to turn
 the eyes and face toward it. Leaving the image or lifting your finger lets the
 character return to its idle pose. Append `&look=off` to disable this interaction.
@@ -156,7 +169,9 @@ right of the screen) and `weightShiftFollow` (0 to 1). For example,
 The renderer follows Anime2.5DRig layer naming, including `face`, `back hair`,
 `front hair`, `eyewhite`, `irides`, `eye_close`, `mouth_open`, and
 `mouth_close`. A missing `face` layer is a blocking error. Missing optional
-parts reduce available animation states.
+parts reduce available animation states. Optional `arm_right` and `arm_left`
+layers enable arm motion, and hidden `arm_right_front` and `arm_left_front`
+layers add the hands-in-front pose.
 
 This preview does not replace Still2Rig PSD structural QA. Publication-quality
 motion claims still require the capture contract in
@@ -194,7 +209,9 @@ npm run preview
 生成済みPSDを選ぶと、「保存先を開く」からFinder、エクスプローラー、またはLinuxの
 ファイルマネージャーで保存フォルダを開けます。手元から読み込んだPSDは、ブラウザが
 元の保存場所を開示しないため対象外です。
-初期表示はアバターの周囲に余白を取った90%倍率です。自動まばたきは、待機モーションの再生・停止とは独立してON/OFFできます。
+初期表示はアバターの周囲に余白を取った90%倍率です。PSDを開くとすぐに全身の待機モーションが始まり、「止める」で止められます。待機中は、少し止まってから横を向く、首をかしげる、手を少し持ち上げるといった仕草へ素早く移ります。自動まばたきは、待機モーションの再生・停止とは独立してON/OFFできます。
+
+腕を左右別のレイヤー(`arm_right`、`arm_left`)に分けたPSDでは、腕が肩を中心に動きます。手を大きく広げて描いた絵は少し体に寄せた位置を標準にし、体の動きに少し遅れてついてきます。「細かい設定」の「腕の上げ下げ」で位置を変えられます。手を体の前で重ねた絵も入っている場合は、「手を体の前で重ねる」で切り替えられます。2つの腕の絵が同時に表示されることはありません。
 
 「待機モーション」の「髪を揺らす」を押すと、再生しながら「髪の揺れ幅」を0〜200%で調整できます。バーの中央が標準の100%です。「髪の周期と余韻」を開くと、一往復にかかる秒数と、頭を止めた後に揺れが残る長さを個別に調整できます。この2項目は「このPSDの動きの設定を保存」で保存できます。体の揺れ、顔の向きの変化、呼吸も「待機モーション」で調整できます。「動きの強さを細かく調整」では髪に当たる風や柔らかさを変更できます。さらに「細かい設定」を
 開くと、顔や体の向き、目・眉、口、髪の揺れなどを、スライダーと数値入力で
