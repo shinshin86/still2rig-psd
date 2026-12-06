@@ -355,15 +355,25 @@ const MOTION_PRESETS: Record<Exclude<MotionPreset, 'custom'>, UiMotionTuning> = 
   },
   active: {
     intensity: 1.15,
-    idleScale: 1.15,
-    idleHeadScale: 1.15,
-    breathScale: 1.1,
-    hairWindScale: 1.2,
-    hairAmplitudeScale: 1.15,
-    hairSoftnessScale: 1.05,
-    dragScale: 1.15,
+    idleScale: 1.35,
+    idleHeadScale: 1.35,
+    breathScale: 1.3,
+    hairWindScale: .75,
+    hairAmplitudeScale: 1.25,
+    hairSoftnessScale: 1,
+    dragScale: 1.25,
   },
 };
+
+const ORIGINAL_ACTIVE_TUNING: UiMotionTuning = {
+  intensity: 1.15, idleScale: 1.15, idleHeadScale: 1.15, breathScale: 1.1, hairWindScale: 1.2,
+  hairAmplitudeScale: 1.15, hairSoftnessScale: 1.05, dragScale: 1.15,
+};
+const PRESET_POSE_STRENGTH = { calm: .75, standard: 1, active: 1.5 };
+
+function motionPresetTuning(preset: keyof typeof MOTION_PRESETS, kind?: AvatarRuntimeKind): UiMotionTuning {
+  return preset === 'active' && kind === 'original' ? ORIGINAL_ACTIVE_TUNING : MOTION_PRESETS[preset];
+}
 
 const PRESET_LABELS: Record<MotionPreset, string> = {
   calm: 'おだやか',
@@ -1569,6 +1579,7 @@ function applyAvatarMotionMode(mode: QaMode): void {
 
 function syncRuntimeControls(kind: AvatarRuntimeKind): void {
   runtimeSelect.value = kind;
+  if (currentPreset === 'active') applyMotionTuning(motionPresetTuning('active', kind), 'active');
   zoomControl.max = kind === 'extended' ? '300' : '200';
   zoomControl.step = kind === 'extended' ? '1' : '5';
   for (const element of document.querySelectorAll<HTMLElement>('[data-extended-only]')) {
@@ -2611,7 +2622,13 @@ function installEventListeners(): void {
     const preset = button.dataset.motionPreset as Exclude<MotionPreset, 'custom'>;
     if (!MOTION_PRESETS[preset]) return;
     cancelDemo();
-    applyMotionTuning(MOTION_PRESETS[preset], preset);
+    applyMotionTuning(motionPresetTuning(preset, avatar?.runtimeKind), preset);
+    if (avatar?.runtimeKind === 'extended') {
+      profileParameters.poseStrength = PRESET_POSE_STRENGTH[preset];
+      syncAdvancedParameterControl('poseStrength');
+      applyAvatarMotionMode(currentMode);
+      void livePublisher?.orderChanged();
+    }
     api.setLabel(
       `${PRESET_LABELS[preset]}モーション`,
       '現在のPSDへ動きの強さを反映しました。',

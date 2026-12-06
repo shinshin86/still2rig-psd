@@ -23,6 +23,7 @@ export interface PsdAvatar {
   /** Set forehead shadow and iris dimming from 0 to 1. Omitted effects retain their current strength. */
   setMoodEffects(effects: { foreheadShadow?: number; eyeDim?: number }): void;
   /** Change posture response (0–1), travel (0–1.5), secondary settling (0–1), and expressive motion (0–1).
+   * Pose strength above 1 smoothly expands head roll, torso sway, and hair reach.
    * Defaults are 0.5, 1, 0.5, and 1. Omitted values retain their current setting. */
   setMotionStyle(settings: { poseResponse?: number; poseStrength?: number; secondarySettling?: number; expressiveMotion?: number }): void;
   /** Set skirt motion, accessory motion (including garment bows) and fabric lag.

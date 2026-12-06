@@ -7,7 +7,7 @@ import { ExtendedAvatarMotion } from './extendedAvatarMotion';
 import { breathingWave } from './conversationMotion';
 import { advanceCamera, computeCameraPreset, createCameraState, isCameraPreset, startCameraTransition,
   type CameraPreset, type CameraState, type CameraView } from './cameraFraming';
-import { advanceHairFollower, createHairFollower, type HairFollower } from './hairFollowThrough';
+import { advanceHairFollower, createHairFollower, hairGravityPull, saturateHairTip, type HairFollower } from './hairFollowThrough';
 import { clampRegionImpulse, createRegionSurface, projectRegionSurface, moveRegions,
   type MoveRegionsOptions, type RegionBindings } from './regionMotion';
 import { findHangingHeadwear, type Pendant } from './hangingHeadwear.mjs';
@@ -101,6 +101,7 @@ interface RenderLayer extends Anime25RigLayer {
   surface?: ReturnType<typeof createRegionSurface>;
   fabric?: { freedom: Float32Array; reach: number; hemFollow: number; cellDiagonal: number };
   armJoint?: { clearance: Float32Array; depth: number };
+  splitArmJoint?: { clearance: Float32Array; depth: number };
   mount?: MotionMount;
   pendantMounts?: Map<Pendant, MotionMount>;
   shoulderWeights?: Float32Array;
@@ -296,6 +297,10 @@ function clamp(value: number, min: number, max: number): number {
 function smooth(value: number): number {
   const t = clamp(value, 0, 1);
   return t * t * (3 - 2 * t);
+}
+
+function scalePose(value: number, strength: number): number {
+  return strength <= 1 ? value * strength : value + (strength - 1) * value * (1 - Math.abs(value));
 }
 
 export function composePsdMotionMouthOpen(
@@ -730,9 +735,13 @@ function prepareExtendedMeshes(layers: RenderLayer[], gl: WebGLRenderingContext,
         (neighbor.bn === 'handwear' || neighbor.bn === 'bottomwear' || neighbor.bn === 'skirt');
       const touchesWaist = garment.detailPart === 'skirt' && neighbor.bn === 'topwear';
       const touchesWrist = garment.bn === 'sleeve' && neighbor.bn === 'handwear';
-      if (!touchesShirt && !touchesWaist && !touchesWrist) continue;
+      const separateArm = garment.bn === 'topwear' ? neighbor.arm?.support : undefined;
+      if (!touchesShirt && !touchesWaist && !touchesWrist && !separateArm) continue;
       const armJoint = touchesShirt && neighbor.bn === 'handwear'
         ? garment.armJoint ??= { clearance: new Float32Array(freedom.length).fill(1), depth: neighbor.depth }
+        : undefined;
+      const splitArmJoint = separateArm
+        ? garment.splitArmJoint ??= { clearance: new Float32Array(freedom.length).fill(1), depth: neighbor.depth }
         : undefined;
       let distance = distances.get(neighbor);
       if (!distance) {
@@ -742,10 +751,15 @@ function prepareExtendedMeshes(layers: RenderLayer[], gl: WebGLRenderingContext,
       for (let i = 0; i < freedom.length; i++) {
         const x = garment.base[2 * i], y = garment.base[2 * i + 1];
         if (touchesWaist && y > garment.y + garment.h * .60) continue;
+        if (separateArm && y > separateArm.pivotY + separateArm.length * .24 + cellDiagonal) continue;
         // Pin all corners of a cell crossing this joint, including transparent
         // corners that still interpolate painted fragments of the same triangle.
         const clearance = smooth((distance(x, y) - cellDiagonal) / Math.max(1, cellDiagonal * .65));
         if (armJoint) armJoint.clearance[i] = Math.min(armJoint.clearance[i], clearance);
+        if (splitArmJoint) {
+          splitArmJoint.clearance[i] = Math.min(splitArmJoint.clearance[i], clearance);
+          continue;
+        }
         // A loose cuff can slide a little over the wrist inside it.
         freedom[i] *= touchesWrist ? .62 + .38 * clearance : clearance;
       }
@@ -1033,10 +1047,15 @@ function createRenderer(
   let last = performance.now();
   let breezePhase = last / 1000 * (2 * Math.PI / DEFAULT_PSD_MOTION_PARAMETERS.hairPeriodSeconds);
   let hairLimitInput: HairMotionInput | null = null;
+  let manualHairInput: HairMotionInput | null = null;
   let blinkT = -1;
   let nextBlink = last + 1800;
   const actingBlink = motion ? { pending: 0, fast: false, readyAt: 0 } : undefined;
   let actingLift = 0;
+  let headRollGain = .07;
+  let torsoRollGain = .028;
+  let hairReach = 1;
+  let livelyBlend = 0;
   let nextRandom = 0;
   let intensity = 1;
   let motionTuning: Anime25MotionTuning = {
@@ -1155,7 +1174,7 @@ function createRenderer(
     return weight;
   }
 
-  function deform(layer: RenderLayer, params: MotionParams) {
+  function deform(layer: RenderLayer, params: MotionParams, elapsed: number) {
     const iris = layer.bn === 'irides' && (layer.side === 'L' || layer.side === 'R') ? motion?.irisFrame?.[layer.side] : undefined;
     const irisStrength = iris && motionEnabled ? params.expressiveMotion * params.detailMotion * Math.min(1, intensity) : 0;
     if (layer.side === 'L' || layer.side === 'R') params = eyeSlotParameters(params, layer.side, eyeDrawings[layer.side], eyeFrames[layer.side]);
@@ -1163,10 +1182,10 @@ function createRenderer(
     const output = layer.cur;
     const isHead = layer.group === 'head';
     const relief = jointRelief(layer);
-    const angleZ = params.angleZ * 0.07;
+    const angleZ = params.angleZ * headRollGain;
     const cosZ = Math.cos(angleZ);
     const sinZ = Math.sin(angleZ);
-    const bodyAngle = params.body * 0.028;
+    const bodyAngle = params.body * torsoRollGain;
     const cosBody = Math.cos(bodyAngle);
     const sinBody = Math.sin(bodyAngle);
     const eyeAnchor =
@@ -1201,12 +1220,17 @@ function createRenderer(
     // the bangs closer to the eyes and the attachment at the crown fixed.
     const scaledAmplitude = hairAmplitude * (amplitudeScale + boost * (isFrontHair ? .4 : 1.2));
     const fixedRoot = .32 - (isFrontHair ? 0 : .12 * boost);
-    const tipGain = 3 * scaledAmplitude / (2 + hairAmplitude);
+    const standardTipGain = 3 * scaledAmplitude / (2 + hairAmplitude);
+    const livelyTipGain = hairAmplitude * .5 * amplitudeScale;
+    const tipGain = livelyBlend ? Math.min(1.55, standardTipGain + (livelyTipGain - standardTipGain) * livelyBlend) : standardTipGain;
     const followMix = part === 'hair' ? detail * params.detailHair : 0;
+    const bendTilt = isHead && followMix > 0 ? livelyBlend * (bodyPose?.tilt ?? angleZ) : 0;
+    const bendCos = bendTilt ? Math.cos(bendTilt) : 1, bendSin = bendTilt ? Math.sin(bendTilt) : 0;
     const centerX = layer.x + layer.w / 2;
     const centerY = layer.y + layer.h / 2;
     const pendantAngle = layer.pendantVertices && secondary ? secondary.ornament * detail * params.detailAccessory * .34 : 0;
     const pendantSin = Math.sin(pendantAngle), pendantCosDelta = Math.cos(pendantAngle) - 1;
+    const splitArmJoint = livelyBlend ? layer.splitArmJoint : undefined;
 
     for (let index = 0; index < base.length; index += 2) {
       let x = base[index];
@@ -1218,9 +1242,12 @@ function createRenderer(
         y = armPoint[1];
       }
       // At the cut edge the shirt and the painted arm share one body motion.
-      const shirtFreedom = layer.armJoint?.clearance[vertex] ?? 1;
-      const depth = layer.armJoint
-        ? layer.armJoint.depth + shirtFreedom * (layer.depth - layer.armJoint.depth) : layer.depth;
+      const legacyFreedom = layer.armJoint?.clearance[vertex] ?? 1;
+      const splitFreedom = splitArmJoint ? 1 - livelyBlend * (1 - splitArmJoint.clearance[vertex]) : 1;
+      const shirtFreedom = legacyFreedom * splitFreedom;
+      let depth = layer.armJoint
+        ? layer.armJoint.depth + legacyFreedom * (layer.depth - layer.armJoint.depth) : layer.depth;
+      if (splitArmJoint) depth = splitArmJoint.depth + splitFreedom * (depth - splitArmJoint.depth);
       layer.inkVisibility[vertex] = 1;
       layer.lidShade[vertex] = 0;
       if(eyeAnchor && drawnStrength>0 && drawnFeatures && (layer.fade===activeDrawing?.parameter||layer.fade==='eyeOpen'||layer.bn==='eyebrow')) {
@@ -1523,16 +1550,23 @@ function createRenderer(
           // a bang stay with the skull even when a fast turn reverses.
           const free = clamp((layer.su[vertex] - fixedRoot) / (1 - fixedRoot), 0, 1);
           const length = layer.strandSpan[vertex] * (1 - fixedRoot);
-          const tip = clamp(tipDisplacement * tipGain, -.48 * length, .48 * length);
+          const tip = livelyBlend ? saturateHairTip(tipDisplacement * tipGain, length)
+            : clamp(tipDisplacement * tipGain, -.48 * length, .48 * length);
           const travel = tip * free * free;
           // x = tip * free². Integrate sqrt(1 - (dx/ds)²) along the
           // strand so the painted lock bends upwards without stretching.
           const slope = 2 * tip * free / length;
+          let shortening = 0;
           if (Math.abs(slope) > .001) {
             const heightRatio = .5 * (Math.sqrt(1 - slope * slope) + Math.asin(slope) / slope);
-            y -= length * free * (1 - heightRatio) * followMix;
+            shortening = length * free * (1 - heightRatio);
+            if (!bendTilt) y -= shortening * followMix;
           }
-          x += dx * amplitude * (1 - followMix) + travel * followMix;
+          // Rotate both components of the bend with the head so a lock
+          // straightening under gravity can regain height without stretching.
+          if (bendTilt) y += (travel * bendSin - shortening * bendCos) * followMix;
+          const bendX = bendTilt ? travel * bendCos + shortening * bendSin : travel;
+          x += dx * amplitude * (1 - followMix) + bendX * followMix;
           y += Math.abs(dx) * amplitude * .12 * (1 - followMix);
           if (verticalTip) y -= clamp(verticalTip * tipGain, -2 * faceScale, 2 * faceScale) * free * free * followMix;
         } else {
@@ -1548,8 +1582,8 @@ function createRenderer(
           const offset = vertex * 4;
           const shoulder = w[offset], chestWeight = w[offset + 1], length = w[offset + 2], side = w[offset + 3];
           if (part === 'shirt' || part === 'sleeve' || part === 'neck' || part === 'tie') {
-            y -= scale * params.detailShoulder * params.breath * 5 * shoulder;
-            x += scale * params.detailShoulder * params.breath * 2 * shoulder * side;
+            y -= scale * params.detailShoulder * params.breath * 5 * shoulder * splitFreedom;
+            x += scale * params.detailShoulder * params.breath * 2 * shoulder * side * splitFreedom;
           }
           if (part === 'shirt' || part === 'tie') {
             y += scale * params.detailChest * chestWeight * (secondary.chest * 6 - params.breath * 3) * shirtFreedom;
@@ -1562,7 +1596,7 @@ function createRenderer(
             // contains only a sliver of skirt. Preserve its small travel limit.
             const down = smooth((length - root) / (1 - root));
             const free = part === 'skirt' ? mobility * down
-              : smooth((mobility - root) / (1 - root));
+              : smooth((mobility - root) / (1 - root)) * splitFreedom;
             const reach = layer.fabric.reach * free * detail * (part === 'skirt' ? params.detailSkirt : params.detailCloth);
             const hemMix = down * layer.fabric.hemFollow;
             const sway = secondary.cloth + (secondary.hem - secondary.cloth) * hemMix;
@@ -1601,9 +1635,10 @@ function createRenderer(
         cur: new Float32Array(layer.cur.length),
         inkVisibility: new Float32Array(layer.inkVisibility.length),
         lidShade: new Float32Array(layer.lidShade.length) };
-      deform(reference, { ...params, physAmp: 0, fhAmp: 0, bangL: 0, bangC: 0, bangR: 0 });
+      deform(reference, { ...params, physAmp: 0, fhAmp: 0, bangL: 0, bangC: 0, bangR: 0 }, elapsed);
       layer.hairLimitState = limitHairMotion(output, reference.cur,
-        anchors.face.x1 - anchors.face.x0, hairLimitInput, layer.hairLimitState);
+        anchors.face.x1 - anchors.face.x0, hairLimitInput, layer.hairLimitState, hairReach,
+        livelyBlend ? elapsed : undefined);
     }
 
   }
@@ -1755,7 +1790,8 @@ function createRenderer(
     }
     const trackingLipWidth = motion?.lipWidth(target, profile.parameters, trackingInput, trackingWeight, mouthContours) ?? false;
     const response = motion ? 2 ** (2 * base.poseResponse - 1) : 1;
-    const bodyBlend = -Math.expm1(-POSE_DECAY_RATE * response * dt);
+    const idleEase = profile.automation.idle ? 1 - .25 * livelyBlend : 1;
+    const bodyBlend = -Math.expm1(-POSE_DECAY_RATE * response * dt * idleEase);
     const trackedBodyBlend = -Math.expm1(-response * dt / .025);
     const poseBlend = motion ? -Math.expm1(-POSE_DECAY_RATE * dt) : Math.min(1, dt * 14);
     for (const key of Object.keys(current) as (keyof MotionParams)[]) {
@@ -1785,9 +1821,15 @@ function createRenderer(
 
     const params = { ...current };
     if (motion) params.expressiveMotion = base.expressiveMotion;
+    const lively = motion ? clamp((params.poseStrength - 1) / .5, 0, 1) : 0;
+    livelyBlend = lively;
+    headRollGain = .07 + .075 * lively;
+    torsoRollGain = .028 + .040 * lively;
+    hairReach = 1 + .55 * lively * clamp(motionTuning.hairAmplitudeScale / 1.25, 0, 1.3);
+    const liftTravel = 1 + .35 * lively;
     const acting = motion && reaction
-      ? motion.pose(params, profile.parameters, trackingInput, trackingWeight, voiceMouth, activeIntensity, reaction, dt, idleIntensity, motionTuning) : undefined;
-    actingLift = (acting?.lift ?? 0) * Math.min(1.5, params.poseStrength);
+      ? motion.pose(params, profile.parameters, trackingInput, trackingWeight, voiceMouth, activeIntensity, reaction, dt, idleIntensity, motionTuning, lively) : undefined;
+    actingLift = (acting?.lift ?? 0) * Math.min(1.5, params.poseStrength) * liftTravel;
     phraseNod = acting?.nod ?? 0;
     if (canCue && actingBlink && acting?.endBlink && !actingBlink.pending && blinkT < 0) {
       actingBlink.pending = 1;
@@ -1831,14 +1873,15 @@ function createRenderer(
     const breathPhase = (time * 2 * Math.PI) / 3.4;
     const breath = motion ? breathingWave(time, params.expressiveMotion) : 0.5 + 0.5 * Math.sin(breathPhase);
     const breathHead = motion ? breathingWave(time, params.expressiveMotion, -.6) : 0.5 + 0.5 * Math.sin(breathPhase - 0.6);
-    const breathScale = idleIntensity * motionTuning.breathScale;
+    const breathScale = idleIntensity * motionTuning.breathScale * liftTravel;
     params.breath = breathScale * breath - dragInertia.y * 0.22 * motionTuning.dragScale;
     params.breathHead = breathScale * breathHead - dragInertia.y * 0.14 * motionTuning.dragScale;
     // Idle gestures and the slider lift the hands; each breath adds a trace.
     armRaise = idleValues.arm * actingIntensity + idleIntensity * params.breath * .6 + (acting?.armLift ?? 0);
     // Gravity keeps a hanging arm closer to vertical while the torso leans,
     // and the spring makes it lag, overshoot a little and settle.
-    const bodyDegrees = params.body * 0.028 * 180 / Math.PI;
+    const armBody = lively ? scalePose(params.body, params.poseStrength) : params.body;
+    const bodyDegrees = armBody * torsoRollGain * 180 / Math.PI;
     const wantFront = hasFrontArms && (params.armFront >= .5 || idleValues.front * actingIntensity >= .5);
     if (wantFront !== armPose.front && !armPose.leaving) { armPose.leaving = true; armPose.started = time; }
     // Leaving the hanging pose the hands swing in; leaving the front pose
@@ -1873,15 +1916,14 @@ function createRenderer(
     if (motion && params.poseStrength !== 1) {
       const strength = params.poseStrength;
       for (const axis of ['angleX', 'angleY', 'angleZ', 'body', 'weightShift'] as const) {
-        const v = params[axis];
-        params[axis] = strength <= 1 ? v * strength : v + (strength - 1) * v * (1 - Math.abs(v));
+        params[axis] = scalePose(params[axis], strength);
       }
       phraseNod *= strength;
     }
     const settling = motion ? 2 ** ((params.secondarySettling - .5) * 1.7) : 1;
     const hairAfter = motion ? clamp(params.hairAfterMotion + .8 * (params.secondarySettling - .5), 0, 1) : .5;
     if (bodyGeometry) {
-      bodyPose = solveBodyPose(bodyGeometry, params.angleX, params.angleY, params.angleZ);
+      bodyPose = solveBodyPose(bodyGeometry, params.angleX, params.angleY, params.angleZ, lively);
       if (shoulderSupport) {
         const authority = base.body !== 0 ? 1 : explicitBody ? trackingWeight : 0;
         const yaw = params.angleX * turnAllowance(bodyGeometry, params.angleX, params.angleY);
@@ -1894,7 +1936,9 @@ function createRenderer(
         } else advanceShoulders(shoulderState, yaw, body, authority, dt * response);
       }
     }
-    const bodyCos = Math.cos(params.body * .028), bodySin = Math.sin(params.body * .028);
+    const bodyAngle = params.body * torsoRollGain;
+    const worldHeadTilt = (bodyPose?.tilt ?? params.angleZ * headRollGain) + bodyAngle;
+    const bodyCos = Math.cos(bodyAngle), bodySin = Math.sin(bodyAngle);
     if (motion) {
       const breeze = profile.automation.idle ? motionTuning.hairWindScale * Math.sin(time * 1.13) : 0;
       const movingChest = profile.automation.idle || dragPhysics > 0;
@@ -1925,10 +1969,22 @@ function createRenderer(
         layers[mesh.index] = active ? mesh.articulated : mesh.original;
       }
     }
-    hairLimitInput = updateHairMotionInput(hairLimitInput, params, time);
+    // Idle and authored motions are already eased. Only a fast change in
+    // external head input needs the emergency limiter in the lively preset.
+    if (lively) {
+      const externalAngle = (axis: 'angleX' | 'angleY' | 'angleZ') =>
+        scalePose(composeTrackedExpression(axis, base[axis], trackingInput?.[axis] ?? base[axis], trackingWeight), params.poseStrength);
+      manualHairInput = updateHairMotionInput(manualHairInput, {
+        angleX: externalAngle('angleX'), angleY: externalAngle('angleY'), angleZ: externalAngle('angleZ'),
+      }, time);
+      hairLimitInput = manualHairInput;
+    } else {
+      hairLimitInput = updateHairMotionInput(manualHairInput ? null : hairLimitInput, params, time);
+      manualHairInput = null;
+    }
     const headDX =
       (params.angleX * 14 +
-        params.angleZ * 0.07 * (neckPivot.cy - faceCenter.y)) *
+        params.angleZ * headRollGain * (neckPivot.cy - faceCenter.y)) *
       faceScale;
     const faceHeight = anchors.face.y1 - anchors.face.y0;
     const hairRoot = faceHeight * (.14 * params.angleX + .09 * params.angleZ + .035 * params.body);
@@ -1946,7 +2002,7 @@ function createRenderer(
           HAIR_WIND_SCALE *
           motionTuning.hairWindScale *
           (motion
-            ? gustStrength * breeze + .45 * Math.sin(2 * breezePhase + spring.phase)
+            ? gustStrength * breeze + (1 - lively) * .45 * Math.sin(2 * breezePhase + spring.phase)
             : 1.8 * Math.sin(time * .8 + spring.phase) + Math.sin(time * 1.9 + spring.phase * 2.3));
         const strand = layer.strands[index];
         if (bodyPose) sampleMount(layer, strand.x, strand.rootY, params, bodyCos, bodySin, layer.shoulderWeights?.[0] ?? 0, 0);
@@ -1957,12 +2013,16 @@ function createRenderer(
           dragInertia.x * 18 * faceScale * motionTuning.dragScale;
         if (spring.follower && params.detailMotion * params.detailHair > .0001 && effectivePhysics > 0) {
           const softness = layer.bn === 'front hair' ? params.fhSoft : params.soft;
-          advanceHairFollower(spring.follower, bodyPose ? rootTravel : hairRoot, wind * faceScale,
-            strand.tipY - strand.rootY, faceHeight, params.detailHairLag, softness, hairAfter, dt);
+          const length = strand.tipY - strand.rootY;
+          const windTravel = wind * faceScale;
+          const gravityWeight = (layer.bn === 'front hair' ? .26 : .54) * lively;
+          const equilibrium = lively ? windTravel + hairGravityPull(worldHeadTilt, Math.max(1, length), gravityWeight) : windTravel;
+          advanceHairFollower(spring.follower, bodyPose ? rootTravel : hairRoot, equilibrium,
+            length, faceHeight, params.detailHairLag, softness, hairAfter, dt, hairReach);
           const vertical = spring.liftFollower;
           if (vertical && (actingLift || vertical.ready)) {
             const root = actingLift * faceScale * bodyCos;
-            advanceHairFollower(vertical, root, 0, strand.tipY - strand.rootY, faceHeight, params.detailHairLag, softness, hairAfter, dt);
+            advanceHairFollower(vertical, root, 0, strand.tipY - strand.rootY, faceHeight, params.detailHairLag, softness, hairAfter, dt, hairReach);
             if (!root && Math.abs(vertical.offset) < .0001 && Math.abs(vertical.velocity) < .001) {
               vertical.ready = false;
               vertical.offset = 0;
@@ -2003,8 +2063,8 @@ function createRenderer(
     return params;
   }
 
-  function deformLayer(layer: RenderLayer, params: MotionParams) {
-    deform(layer, params);
+  function deformLayer(layer: RenderLayer, params: MotionParams, elapsed: number) {
+    deform(layer, params, elapsed);
     if (weightSupport?.stance) groundStandingLegs(layer.cur, layer.base, weightSupport, layer);
     if (weightSupport && params.weightShift) applyWeightShift(layer.cur, weightSupport, params.weightShift);
   }
@@ -2031,7 +2091,7 @@ function createRenderer(
       regionOptions.actingLift = -actingLift * faceScale;
     }
     // Attachments sample the host's current coarse pose, independent of paint order.
-    if (hostLayers) for (const layer of hostLayers.values()) deformLayer(layer, params);
+    if (hostLayers) for (const layer of hostLayers.values()) deformLayer(layer, params, elapsed);
 
     gl.viewport(0, 0, canvasWidth, canvasHeight);
     gl.clearColor(0, 0, 0, 0);
@@ -2061,7 +2121,7 @@ function createRenderer(
       ) {
         continue;
       }
-      if (hostLayers?.get(layer.name) !== layer) deformLayer(layer, params);
+      if (hostLayers?.get(layer.name) !== layer) deformLayer(layer, params, elapsed);
       const mesh = layer.surface ?? layer;
       if (layer.surface) {
         projectRegionSurface(layer.surface, layer.cur);

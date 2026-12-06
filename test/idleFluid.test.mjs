@@ -52,3 +52,47 @@ test('fluid idle agrees at 30, 60 and 120 fps and resumes from a clone', () => {
     for (const key of Object.keys(pose)) assert.ok(Math.abs(pose[key] - reference[key]) < 1e-10, key);
   }
 });
+
+test('lively travel expands smoothly and mood adds a slow lean with a counter-gaze', () => {
+  const state = { phase: 1.2 }; // A quarter of the 4.8 second mood cycle.
+  const sample = (lively, mood = 0) => advanceIdleFluid(state, 0, 1, 1, 1, 1, 1, 1, lively, mood);
+  const standard = sample(0), middle = sample(.5), lively = sample(1);
+  for (const key of ['angleX', 'angleY', 'angleZ', 'body']) {
+    assert.ok(Math.abs(middle[key] - 1.45 * standard[key]) < 1e-10);
+    assert.ok(Math.abs(lively[key] - 1.9 * standard[key]) < 1e-10);
+  }
+  assert.equal(lively.eyeX, standard.eyeX);
+  assert.equal(lively.eyeY, standard.eyeY);
+  const shaded = sample(1, .9);
+  assert.ok(Math.abs(shaded.angleZ - lively.angleZ - .28 * .9 * 1.45) < 1e-10);
+  assert.ok(shaded.angleX < lively.angleX && shaded.eyeX > lively.eyeX);
+  assert.ok(shaded.angleY < lively.angleY && shaded.eyeY < lively.eyeY);
+  assert.ok(shaded.body < lively.body);
+  state.phase += 2.4;
+  assert.ok(sample(1, .9).angleZ < sample(1).angleZ);
+  const time = state.phase;
+  assert.deepEqual(advanceIdleFluid(state, 1, 0, 1, 1, 1, 1, 1, 1, .9), still);
+  assert.deepEqual(advanceIdleFluid(state, 1, 1, 0, 1, 1, 1, 1, 1, .9), still);
+  assert.equal(state.phase, time);
+});
+
+test('both lively and mood motion agree at 30, 60 and 120 fps and resume from a clone', () => {
+  function run(fps) {
+    const state = createIdleFluid();
+    const tick = dt => advanceIdleFluid(state, dt, 1.35, .9, .95, .9, 1.45, 1.45, 1, .85);
+    const frames = [];
+    for (let i = 1; i <= fps * 5; i++) {
+      const pose = tick(1 / fps);
+      if (i % (fps / 30) === 0) frames.push(pose);
+    }
+    const restored = advanceIdleFluid(structuredClone(state), .07, 1.35, .9, .95, .9, 1.45, 1.45, 1, .85);
+    assert.deepEqual(restored, tick(.07));
+    return frames;
+  }
+  const standard = run(30);
+  for (const rate of [60, 120]) {
+    for (const [i, pose] of run(rate).entries()) {
+      for (const key of Object.keys(pose)) assert.ok(Math.abs(standard[i][key] - pose[key]) < 1e-10, key);
+    }
+  }
+});

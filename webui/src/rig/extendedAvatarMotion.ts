@@ -85,7 +85,7 @@ export class ExtendedAvatarMotion {
 
   pose(params: PsdMotionParameters, authored: PsdMotionParameters, tracking: Tracking, trackingWeight: number,
     voice: number | null, intensity: number, reaction: Reaction, dt: number, idleIntensity: number,
-    tuning: { idleHeadScale: number; idleScale: number }) {
+    tuning: { idleHeadScale: number; idleScale: number }, lively: number) {
     const strength = Math.min(1, intensity) * params.expressiveMotion;
     const looking = this.lookTarget.hasTarget();
     const room = (key: 'angleX' | 'angleY' | 'angleZ' | 'body' | 'eyeX' | 'eyeY' | 'brow', reserveManual = false) => {
@@ -100,8 +100,9 @@ export class ExtendedAvatarMotion {
 
     setExpressionStance(this.stance, strength > 0 ? this.reaction.id : 'neutral', this.reaction.side);
     const stance = advanceExpressionStance(this.stance, dt);
+    const moodDepth = Math.max(0, clamp(Math.max(params.foreheadShadow, params.eyeDim)));
     const fluid = advanceIdleFluid(this.fluid, dt, idleIntensity, params.expressiveMotion,
-      1 + strength * (stance.tempo - 1), 1 + strength * (stance.swayScale - 1), tuning.idleHeadScale, tuning.idleScale);
+      1 + strength * (stance.tempo - 1), 1 + strength * (stance.swayScale - 1), tuning.idleHeadScale, tuning.idleScale, lively, moodDepth);
     for (const key of ['angleX', 'angleY', 'angleZ', 'body', 'eyeX', 'eyeY'] as const) {
       const bias = key === 'angleY' || key === 'angleZ' || key === 'eyeX' ? stance[key] : 0;
       params[key] = clamp(params[key] + (fluid[key] + bias * strength) * room(key, true));

@@ -16,11 +16,11 @@ interface BodyGeometry {
   jaw: Contact | null; collar: Contact | null;
 }
 interface BodyPose {
-  body: BodyGeometry; cos: number; sin: number; rollCosDelta: number; rollSinDelta: number; narrowX: number; narrowY: number;
+  body: BodyGeometry; cos: number; sin: number; tilt: number; rollCosDelta: number; rollSinDelta: number; narrowX: number; narrowY: number;
   advanceX: number; advanceY: number; depthX: number; depthY: number;
 }
 export function measureBody(layers: Layer[], anchors: Anchors): BodyGeometry | null;
 export function turnAllowance(body: BodyGeometry, yaw: number, pitch: number): number;
-export function solveBodyPose(body: BodyGeometry, yaw: number, pitch: number, roll: number): BodyPose;
+export function solveBodyPose(body: BodyGeometry, yaw: number, pitch: number, roll: number, lively?: number): BodyPose;
 export function projectJoint(out: Float32Array, pose: BodyPose, x: number, y: number, weight: number, depth: number, surface: number): void;
 export function nearestMount(layer: Layer, targetX: number, targetY: number): { x: number; y: number } | null;

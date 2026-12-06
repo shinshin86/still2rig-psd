@@ -55,3 +55,29 @@ test('the soft limit joins the unmodified motion continuously at its knee', () =
   const above = limitHairMotion(new Float32Array([14 + .001, 0]), reference, 400, input);
   assert.ok(Math.abs((above.appliedPeak - below.appliedPeak) - .002) < .00001);
 });
+
+test('lively reach expands the latched limit without moving anchored vertices', () => {
+  const input = fastTurn(), ref = new Float32Array([0, 0, 28, 40]);
+  const standard = new Float32Array([0, 0, 1028, 40]), explicit = standard.slice(), lively = standard.slice();
+  assert.deepEqual(limitHairMotion(standard, ref, 400, input), limitHairMotion(explicit, ref, 400, input, undefined, 1));
+  assert.deepEqual(standard, explicit);
+  const limit = limitHairMotion(lively, ref, 400, input, undefined, 2);
+  assert.equal(limit.bound, 80);
+  assert.ok(lively[2] > standard[2]);
+  assert.equal(lively[0], ref[0]);
+  assert.equal(lively[1], ref[1]);
+});
+
+test('lively fast turns ease the limiting in and out even above the knee', () => {
+  const first = fastTurn(), ref = new Float32Array([0, 0]);
+  const limit = (input, previous) => limitHairMotion(new Float32Array([200, 0]), ref, 400, input, previous, 1.55, 1 / 60);
+  let state = limit(first);
+  assert.equal(state.latched, true);
+  assert.ok(state.blend > 0 && state.blend < .2);
+  const firstPeak = state.appliedPeak;
+  for (let i = 0; i < 60; i++) state = limit(first, state);
+  assert.ok(state.appliedPeak < firstPeak && state.blend > .99);
+  const later = limit(updateHairMotionInput(first, pose(.5), 3), state);
+  assert.equal(later.latched, false);
+  assert.ok(later.appliedPeak > state.appliedPeak && later.appliedPeak < 200);
+});
