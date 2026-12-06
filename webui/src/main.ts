@@ -12,6 +12,7 @@ import { createExpressionTransition } from './expressionTransition.mjs';
 import { installCameraControls } from './tracking/controls';
 import { detectAnime25RigFromBuffer, type Anime25RigResult } from './rig/anime25Rig';
 import { createAvatarRuntime, type AvatarRuntimeKind } from './rig/avatarRuntime';
+import { isCameraPreset, type CameraPreset } from './rig/cameraFraming';
 import { installPointerLook } from './pointerLook';
 import {
   DEFAULT_ANIME25_MOTION_TUNING,
@@ -219,6 +220,8 @@ const blinkValue = requireElement<HTMLOutputElement>('#blink-value');
 const zoomControl = requireElement<HTMLInputElement>('#zoom-control');
 const zoomValue = requireElement<HTMLOutputElement>('#zoom-value');
 const viewReset = requireElement<HTMLButtonElement>('#view-reset');
+const cameraButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-camera-preset]')];
+const moodButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-mood-effect]')];
 const modeButtons = [...document.querySelectorAll<HTMLButtonElement>('[data-mode]')];
 const hairModeButton = requireElement<HTMLButtonElement>('[data-mode="physics"]');
 const hairPreviewNote = requireElement<HTMLElement>('#hair-preview-note');
@@ -293,6 +296,8 @@ let viewOffsetX = 0;
 let viewOffsetY = 0;
 const DEFAULT_VIEW_SCALE = 0.9;
 let viewScale = DEFAULT_VIEW_SCALE;
+let cameraPreset: CameraPreset | null = 'full';
+let cameraFrame = 0;
 let dragState: {
   pointerId: number;
   pointerType: string;
@@ -350,15 +355,25 @@ const MOTION_PRESETS: Record<Exclude<MotionPreset, 'custom'>, UiMotionTuning> = 
   },
   active: {
     intensity: 1.15,
-    idleScale: 1.15,
-    idleHeadScale: 1.15,
-    breathScale: 1.1,
-    hairWindScale: 1.2,
-    hairAmplitudeScale: 1.15,
-    hairSoftnessScale: 1.05,
-    dragScale: 1.15,
+    idleScale: 1.35,
+    idleHeadScale: 1.35,
+    breathScale: 1.3,
+    hairWindScale: .75,
+    hairAmplitudeScale: 1.25,
+    hairSoftnessScale: 1,
+    dragScale: 1.25,
   },
 };
+
+const ORIGINAL_ACTIVE_TUNING: UiMotionTuning = {
+  intensity: 1.15, idleScale: 1.15, idleHeadScale: 1.15, breathScale: 1.1, hairWindScale: 1.2,
+  hairAmplitudeScale: 1.15, hairSoftnessScale: 1.05, dragScale: 1.15,
+};
+const PRESET_POSE_STRENGTH = { calm: .75, standard: 1, active: 1.5 };
+
+function motionPresetTuning(preset: keyof typeof MOTION_PRESETS, kind?: AvatarRuntimeKind): UiMotionTuning {
+  return preset === 'active' && kind === 'original' ? ORIGINAL_ACTIVE_TUNING : MOTION_PRESETS[preset];
+}
 
 const PRESET_LABELS: Record<MotionPreset, string> = {
   calm: 'おだやか',
@@ -494,6 +509,9 @@ function syncAdvancedParameterControl(name: PsdMotionParameterName): void {
   );
   control.range.value = formatted;
   control.number.value = formatted;
+  if (name === 'foreheadShadow' || name === 'eyeDim') {
+    moodButtons.find(button => button.dataset.moodEffect === name)?.setAttribute('aria-pressed', String(profileParameters[name] > 0));
+  }
 }
 
 let expressionAnimation = 0;
@@ -557,6 +575,7 @@ function applyProfileParameter(
   };
   syncAdvancedParameterControl(definition.key);
   applyAvatarMotionMode(currentMode);
+  if (definition.key === 'foreheadShadow' || definition.key === 'eyeDim') void livePublisher?.orderChanged();
   if (announce) {
     api.setLabel(
       '細かい設定を変更',
@@ -573,6 +592,7 @@ function resetAdvancedProfileParameters(): void {
   profileParameters = createDefaultPsdMotionProfile(avatar?.runtimeKind).parameters;
   for (const name of advancedControls.keys()) syncAdvancedParameterControl(name);
   applyAvatarMotionMode(currentMode);
+  void livePublisher?.orderChanged();
   api.setLabel('細かい設定を元に戻しました', 'すべて最初の値に戻しました。', 0);
 }
 
@@ -1457,9 +1477,44 @@ function syncBlinkControls(): void {
 }
 
 function syncViewTransform(): void {
+  cancelAnimationFrame(cameraFrame);
   avatar?.setViewTransform(viewOffsetX, viewOffsetY, viewScale);
+  if (avatar?.runtimeKind === 'extended') readCameraView();
+  syncViewControls();
+}
+
+function syncViewControls(): void {
   zoomControl.value = String(Math.round(viewScale * 100));
   zoomValue.value = `${zoomControl.value}%`;
+}
+
+function readCameraView(): boolean {
+  if (avatar?.runtimeKind !== 'extended') return false;
+  const { offsetX, offsetY, scale } = avatar.getViewTransform();
+  const changed = offsetX !== viewOffsetX || offsetY !== viewOffsetY || scale !== viewScale;
+  viewOffsetX = offsetX;
+  viewOffsetY = offsetY;
+  viewScale = scale;
+  return changed;
+}
+
+function setCameraSelection(preset: CameraPreset | null): void {
+  cameraPreset = preset;
+  for (const button of cameraButtons) button.setAttribute('aria-pressed', String(button.dataset.cameraPreset === preset));
+}
+
+function chooseCameraPreset(preset: CameraPreset): void {
+  if (avatar?.runtimeKind !== 'extended') return;
+  setCameraSelection(preset);
+  avatar.setCameraPreset(preset);
+  cancelAnimationFrame(cameraFrame);
+  const sync = () => {
+    const moving = readCameraView();
+    syncViewControls();
+    if (moving) cameraFrame = requestAnimationFrame(sync);
+  };
+  cameraFrame = requestAnimationFrame(sync);
+  void livePublisher?.orderChanged();
 }
 
 function setProgress(progress: number): void {
@@ -1469,7 +1524,9 @@ function setProgress(progress: number): void {
 }
 
 function setViewScale(nextScale: number, origin?: { x: number; y: number }): void {
-  const scale = Math.max(0.5, Math.min(2, nextScale));
+  readCameraView();
+  if (avatar?.runtimeKind === 'extended') setCameraSelection(null);
+  const scale = Math.max(0.5, Math.min(avatar?.runtimeKind === 'extended' ? 3 : 2, nextScale));
   if (origin && Math.abs(scale - viewScale) > 1e-6) {
     const ratio = scale / viewScale;
     const centerX = canvas.width / 2;
@@ -1479,6 +1536,7 @@ function setViewScale(nextScale: number, origin?: { x: number; y: number }): voi
   }
   viewScale = scale;
   syncViewTransform();
+  if (avatar?.runtimeKind === 'extended') void livePublisher?.orderChanged();
 }
 
 function canvasPoint(clientX: number, clientY: number): { x: number; y: number } {
@@ -1521,6 +1579,9 @@ function applyAvatarMotionMode(mode: QaMode): void {
 
 function syncRuntimeControls(kind: AvatarRuntimeKind): void {
   runtimeSelect.value = kind;
+  if (currentPreset === 'active') applyMotionTuning(motionPresetTuning('active', kind), 'active');
+  zoomControl.max = kind === 'extended' ? '300' : '200';
+  zoomControl.step = kind === 'extended' ? '1' : '5';
   for (const element of document.querySelectorAll<HTMLElement>('[data-extended-only]')) {
     element.hidden = kind !== 'extended';
   }
@@ -1542,6 +1603,7 @@ function syncRuntimeControls(kind: AvatarRuntimeKind): void {
 
 function selectRuntime(kind: AvatarRuntimeKind): void {
   if (!activeRig || !avatar || avatar.runtimeKind === kind) return;
+  readCameraView();
   setLookTarget(null);
   const previous = avatar;
   const pose = previous.getAnimationState();
@@ -1550,6 +1612,10 @@ function selectRuntime(kind: AvatarRuntimeKind): void {
   previous.dispose();
   profileParameters.detailMotion = kind === 'extended' ? 1 : 0;
   syncRuntimeControls(kind);
+  if (kind === 'original') {
+    viewScale = Math.min(2, viewScale);
+    if (cameraPreset !== 'full') setCameraSelection(null);
+  }
   syncViewTransform();
   applyAvatarMotionMode(currentMode);
   next.setTrackingInput(liveInput, liveWeight);
@@ -1681,12 +1747,14 @@ const api: RigQaApi = {
     document.body.dataset.qaBackground = mode === 'solid' ? 'solid' : 'checker';
   },
   setViewTransform(offsetX, offsetY, scale) {
+    if (avatar?.runtimeKind === 'extended') setCameraSelection(null);
     viewOffsetX = offsetX;
     viewOffsetY = offsetY;
-    viewScale = Math.max(0.5, Math.min(2, scale));
+    viewScale = Math.max(0.5, Math.min(avatar?.runtimeKind === 'extended' ? 3 : 2, scale));
     syncViewTransform();
   },
-  getViewTransform() { return { offsetX: viewOffsetX, offsetY: viewOffsetY, scale: viewScale }; },
+  getViewTransform() { return avatar?.runtimeKind === 'extended'
+    ? avatar.getViewTransform() : { offsetX: viewOffsetX, offsetY: viewOffsetY, scale: viewScale }; },
   getDragMotion() { return avatar?.getDragMotion() ?? { x: 0, y: 0 }; },
   setMotionTuning(value) { applyMotionTuning(value); },
   getMotionTuning() { return { ...motionTuning }; },
@@ -1755,6 +1823,7 @@ async function activatePsd(
   options: { editorRefresh?: boolean; preserveView?: boolean } = {},
 ): Promise<void> {
   const token = ++loadToken;
+  readCameraView();
   const previousView = { offsetX: viewOffsetX, offsetY: viewOffsetY, scale: viewScale };
   if (!options.editorRefresh) setLoadingState(fileName);
   const detection = await detectAnime25RigFromBuffer(buffer);
@@ -1804,6 +1873,7 @@ async function activatePsd(
   viewOffsetX = options.preserveView ? previousView.offsetX : 0;
   viewOffsetY = options.preserveView ? previousView.offsetY : 0;
   viewScale = options.preserveView ? previousView.scale : DEFAULT_VIEW_SCALE;
+  if (!options.preserveView) setCameraSelection('full');
   dragState = null;
   document.body.dataset.avatarDragging = 'false';
   syncViewTransform();
@@ -2108,6 +2178,7 @@ function setAvatarControlsDisabled(disabled: boolean): void {
     zoomControl,
     pointerLook,
     viewReset,
+    ...cameraButtons, ...moodButtons,
     ...lookButtons, conversationToggle, detailToggle, saveDetail,
     ...modeButtons,
     ...presetButtons,
@@ -2253,6 +2324,10 @@ function installEventListeners(): void {
     return activeGeneratedPsdId && avatar ? {
     psd: activeGeneratedPsdId, input: liveInput, weight: liveWeight, voiceMouth, lookTarget: liveLookTarget,
     activeExpression: selectedExpressionId ?? 'neutral',
+    ...(avatar.runtimeKind === 'extended' ? {
+      cameraPreset,
+      cameraView: cameraPreset === null ? { x: viewOffsetX / canvas.width, y: viewOffsetY / canvas.height, scale: viewScale } : null,
+    } : {}),
     layerOrder: layerOrderSignature(currentLayerOrder) === layerOrderSignature(originalLayerOrder) ? null : [...currentLayerOrder],
     settings: { runtimeKind: avatar.runtimeKind, mode: currentMode, autoBlink: autoBlinkEnabled, eyeOpen, mouthOpen,
       parameters: { ...profileParameters }, tuning: { ...motionTuning } },
@@ -2446,12 +2521,23 @@ function installEventListeners(): void {
     setViewScale(Number(zoomControl.value) / 100);
     api.setLabel('表示操作', `倍率 ${zoomControl.value}%`, Number(zoomControl.value) / 200);
   });
+  for (const button of cameraButtons) button.addEventListener('click', () => {
+    if (isCameraPreset(button.dataset.cameraPreset)) chooseCameraPreset(button.dataset.cameraPreset);
+  });
+  for (const button of moodButtons) button.addEventListener('click', () => {
+    const key = button.dataset.moodEffect;
+    if (avatar?.runtimeKind !== 'extended' || (key !== 'foreheadShadow' && key !== 'eyeDim')) return;
+    const definition = advancedControls.get(key)?.definition;
+    if (definition) applyProfileParameter(definition, profileParameters[key] > 0 ? 0 : key === 'foreheadShadow' ? .85 : .90);
+  });
   viewReset.addEventListener('click', () => {
     viewOffsetX = 0;
     viewOffsetY = 0;
     viewScale = DEFAULT_VIEW_SCALE;
+    setCameraSelection('full');
     avatar?.resetDragMotion();
     syncViewTransform();
+    if (avatar?.runtimeKind === 'extended') void livePublisher?.orderChanged();
     api.setLabel('表示をリセット', '位置と倍率を初期状態へ戻しました。', 0);
   });
   canvas.addEventListener('pointerdown', (event) => {
@@ -2477,6 +2563,11 @@ function installEventListeners(): void {
         event.clientY - dragState.startClientY,
       );
       if (distance <= threshold) return;
+      readCameraView();
+      if (avatar?.runtimeKind === 'extended') {
+        setCameraSelection(null);
+        void livePublisher?.orderChanged();
+      }
       dragState.moved = true;
       avatar?.setDragMotion(0, 0, true);
       document.body.dataset.avatarDragging = 'true';
@@ -2519,6 +2610,7 @@ function installEventListeners(): void {
   });
   canvas.addEventListener('wheel', (event) => {
     event.preventDefault();
+    readCameraView();
     setViewScale(viewScale * Math.exp(-event.deltaY * 0.001), canvasPoint(event.clientX, event.clientY));
     api.setLabel('表示操作', `倍率 ${Math.round(viewScale * 100)}%`, viewScale / 2);
   }, { passive: false });
@@ -2530,7 +2622,13 @@ function installEventListeners(): void {
     const preset = button.dataset.motionPreset as Exclude<MotionPreset, 'custom'>;
     if (!MOTION_PRESETS[preset]) return;
     cancelDemo();
-    applyMotionTuning(MOTION_PRESETS[preset], preset);
+    applyMotionTuning(motionPresetTuning(preset, avatar?.runtimeKind), preset);
+    if (avatar?.runtimeKind === 'extended') {
+      profileParameters.poseStrength = PRESET_POSE_STRENGTH[preset];
+      syncAdvancedParameterControl('poseStrength');
+      applyAvatarMotionMode(currentMode);
+      void livePublisher?.orderChanged();
+    }
     api.setLabel(
       `${PRESET_LABELS[preset]}モーション`,
       '現在のPSDへ動きの強さを反映しました。',

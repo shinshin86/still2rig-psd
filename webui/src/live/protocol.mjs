@@ -8,6 +8,7 @@ export const trackingRanges = Object.fromEntries([
 ]);
 const parameterRanges = {
   poseResponse: unit, poseStrength: [0, 1.5], secondarySettling: unit, expressiveMotion: unit,
+  foreheadShadow: unit, eyeDim: unit,
   hairPeriodSeconds: [1.6, 6.4], hairAfterMotion: unit,
   weightShift: signed, weightShiftFollow: unit, armSpreadLeft: unit, armSpreadRight: unit,
   conversationMotion: unit, detailMotion: unit, detailClothRoot: [0, .85], detailSkirt: unit, detailHairLag: unit, detailClothLag: unit, detailGaze: unit, detailHair: unit,
@@ -39,7 +40,8 @@ export function parseLayerOrder(value) {
   return [...value];
 }
 export function parseLiveState(value) {
-  if (!keysOnly(value, ['source', 'psd', 'input', 'weight', 'settings', 'layerOrder', 'voiceMouth', 'lookTarget', 'activeExpression'])) throw new Error('Invalid state');
+  if (!keysOnly(value, ['source', 'psd', 'input', 'weight', 'settings', 'layerOrder', 'voiceMouth', 'lookTarget',
+    'activeExpression', 'cameraPreset', 'cameraView'])) throw new Error('Invalid state');
   if (typeof value.source !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(value.source)) throw new Error('Invalid source');
   if (typeof value.psd !== 'string' || !/^[a-zA-Z0-9_-]{1,1024}$/.test(value.psd)) throw new Error('Invalid PSD');
   const s = value.settings;
@@ -59,9 +61,14 @@ export function parseLiveState(value) {
   if (point != null && !keysOnly(point, ['x', 'y'])) throw new Error('Invalid look target');
   const activeExpression = value.activeExpression ?? null;
   if (activeExpression !== null && !isExpressionId(activeExpression)) throw new Error('Invalid expression');
+  const cameraPreset = value.cameraPreset ?? null;
+  if (cameraPreset !== null && !['full', 'bust', 'face'].includes(cameraPreset)) throw new Error('Invalid camera framing');
+  const view = value.cameraView;
+  if (view != null && !keysOnly(view, ['x', 'y', 'scale'])) throw new Error('Invalid camera view');
   return {
     source: value.source, psd: value.psd, layerOrder: parseLayerOrder(value.layerOrder),
-    activeExpression,
+    activeExpression, cameraPreset,
+    cameraView: view == null ? null : { x: number(view.x, -2, 2), y: number(view.y, -2, 2), scale: number(view.scale, .5, 3) },
     lookTarget: point == null ? null : { x: number(point.x, -1, 1), y: number(point.y, -1, 1) },
     input: value.input === null ? null : numbers(value.input, trackingRanges),
     weight: number(value.weight, 0, 1),

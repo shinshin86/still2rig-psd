@@ -4,10 +4,10 @@ export interface HairMotionInput {
 }
 export interface HairMotionLimitState {
   latched: boolean; lastTrigger: number; peak: number; appliedPeak: number;
-  bound: number; factor: number;
+  bound: number; factor: number; blend?: number;
 }
 export function updateHairMotionInput(previous: HairMotionInput | null,
   params: {angleX:number;angleY:number;angleZ:number}, time:number): HairMotionInput;
 export function limitHairMotion(output:Float32Array, reference:Float32Array,
   faceWidth:number, input:HairMotionInput|null,
-  previous?:HairMotionLimitState):HairMotionLimitState;
+  previous?:HairMotionLimitState, boundScale?:number, elapsed?:number):HairMotionLimitState;

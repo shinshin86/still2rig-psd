@@ -1,6 +1,7 @@
 import type { Anime25MotionTuning, AvatarTrackingInput } from '../rig/anime25Renderer';
 import type { PsdMotionParameters } from '../psdMotionProfile';
 import type { AvatarRuntimeKind } from '../rig/avatarRuntime';
+import type { CameraPreset } from '../rig/cameraFraming';
 import type { ExpressionId } from '../../../src/motionRegions.mjs';
 export interface LiveSettings {
   runtimeKind: AvatarRuntimeKind;
@@ -9,6 +10,8 @@ export interface LiveSettings {
 }
 export interface LiveState {
   activeExpression?: ExpressionId | null;
+  cameraPreset?: CameraPreset | null;
+  cameraView?: { x: number; y: number; scale: number } | null;
   lookTarget?: { x: number; y: number } | null;
   voiceMouth?: number | null;
   layerOrder?: string[] | null; source: string; psd: string; input: AvatarTrackingInput | null; weight: number; settings: LiveSettings;

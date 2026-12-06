@@ -10,11 +10,21 @@ export function createHairFollower(): HairFollower {
   return { position: 0, velocity: 0, previousTarget: 0, offset: 0, ready: false };
 }
 
+export function hairGravityPull(tilt: number, length: number, weight: number) {
+  // Positive roll moves a point below its root to the left on screen.
+  return Math.sin(tilt) * length * weight;
+}
+
+export function saturateHairTip(travel: number, length: number) {
+  const limit = .45 * length;
+  return limit * Math.tanh(travel / limit);
+}
+
 /** Advance the free end of one lock in model pixels. A longer lock has a
  * longer pendulum period. The crown and facial artwork do not use this offset. */
-export function advanceHairFollower(state: HairFollower, root: number, wind: number,
-  length: number, faceHeight: number, lag: number, softness: number, afterMotion: number, dt: number) {
-  const target = root + wind;
+export function advanceHairFollower(state: HairFollower, root: number, drive: number,
+  length: number, faceHeight: number, lag: number, softness: number, afterMotion: number, dt: number, reachScale = 1) {
+  const target = root + drive;
   if (!state.ready) {
     state.position = root;
     state.velocity = 0;
@@ -46,6 +56,6 @@ export function advanceHairFollower(state: HairFollower, root: number, wind: num
     (decay * relativeSpeed + frequency * frequency * separation) * sine / oscillation);
   state.previousTarget = target;
   // Short locks cannot swing farther than their visible free length.
-  const limit = Math.min(length * .18, faceHeight * .10);
+  const limit = Math.min(length * (.18 * reachScale), faceHeight * (.10 * reachScale));
   state.offset = limit > 0 ? limit * Math.tanh((state.position - root) / limit) : 0;
 }

@@ -128,13 +128,13 @@ export function turnAllowance(body, yaw, pitch) {
 
 // Project the painted head as one shallow plane around its neck. The shared
 // affine map keeps eye, mouth and silhouette registered between the axes.
-export function solveBodyPose(body, yaw, pitch, roll) {
+export function solveBodyPose(body, yaw, pitch, roll, lively = 0) {
   const allowance = turnAllowance(body, yaw, pitch);
   yaw *= allowance;
   pitch *= allowance;
   const range = (body.rightRange + body.leftRange + yaw * (body.rightRange - body.leftRange)) / 2;
   const turn = yaw * range * .35, nod = pitch * range * .21;
-  const z = roll * .07, cos = Math.cos(z), sin = Math.sin(z);
+  const z = roll * (.07 + .075 * lively), cos = Math.cos(z), sin = Math.sin(z);
   // The strip of paint between the jaw and collar has to absorb the
   // displacement. A large face on a short neck needs a shorter lever.
   const neckSpan = body.jaw && body.collar ? Math.max(0, body.collar.y - body.jaw.y) : null;
@@ -142,12 +142,13 @@ export function solveBodyPose(body, yaw, pitch, roll) {
   // This keeps the chin attached even when the forehead travels much farther.
   const support = body.jaw && body.collar ? limit(Math.min(
     neckSpan / (body.height * .18), Math.min(body.jaw.width, body.collar.width) / (body.width * .30)), 0, 1) : 0;
-  const t = limit((Math.abs(roll) - .35) / .65, 0, 1);
-  const extraRoll = Math.sign(roll) * .13 * support * t * t * (3 - 2 * t);
+  const onsetShift = .12 * lively;
+  const t = limit((Math.abs(roll) - (.35 - onsetShift)) / (.65 + onsetShift), 0, 1);
+  const extraRoll = Math.sign(roll) * (.13 + .05 * lively) * support * t * t * (3 - 2 * t);
   const reachX = neckSpan === null ? body.width * .15 : Math.min(body.width * .30, neckSpan * .55);
   const reachY = neckSpan === null ? body.height * .10 : Math.min(body.height * .19, neckSpan * .32);
   return {
-    body, cos, sin,
+    body, cos, sin, tilt: z + extraRoll,
     rollCosDelta: extraRoll ? Math.cos(z + extraRoll) - cos : 0,
     rollSinDelta: extraRoll ? Math.sin(z + extraRoll) - sin : 0,
     // A frontal drawing already contains both cheeks. Apply only half the

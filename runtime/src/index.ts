@@ -17,6 +17,22 @@ export const loadAvatar: typeof LoadAvatar = async (canvas, psd) => {
   const posture = new AdaptivePosture();
   const parts = detection.summary?.partsFound ?? [];
   return {
+    setCameraPreset(preset, options) {
+      avatar.setCameraPreset(preset, options?.duration);
+    },
+    setCamera({ x, y, scale, duration }) {
+      const pixels = (value: number | undefined, extent: number) =>
+        value !== undefined && Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) * extent : undefined;
+      avatar.setCameraView({ offsetX: pixels(x, canvas.width), offsetY: pixels(y, canvas.height), scale },
+        Number.isFinite(duration) ? duration : 0);
+    },
+    setMoodEffects(effects) {
+      for (const key of ['foreheadShadow', 'eyeDim'] as const) {
+        const value = effects[key];
+        if (value !== undefined && Number.isFinite(value)) profile.parameters[key] = Math.max(0, Math.min(1, value));
+      }
+      avatar.setMotionProfile(profile);
+    },
     setExpression(id) {
       if (!expressionPresets.some(item => item.id === id) || !expressionPresetAvailability(id, parts).available) return false;
       const values = expressionPresetValues(id, parts);

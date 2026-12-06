@@ -15,7 +15,15 @@ export interface TrackingPose {
 }
 
 export interface PsdAvatar {
+  /** Frame the full character, bust, or face. Eases over 0.42 seconds by default, or snaps at 0. */
+  setCameraPreset(preset: 'full' | 'bust' | 'face', options?: { duration?: number }): void;
+  /** Set offsets as canvas fractions (−1 to 1) and scale (0.5–3). Omitted values retain their current position.
+   * Omit duration for an immediate update, or pass seconds such as 0.4 for easing. */
+  setCamera(view: { x?: number; y?: number; scale?: number; duration?: number }): void;
+  /** Set forehead shadow and iris dimming from 0 to 1. Omitted effects retain their current strength. */
+  setMoodEffects(effects: { foreheadShadow?: number; eyeDim?: number }): void;
   /** Change posture response (0–1), travel (0–1.5), secondary settling (0–1), and expressive motion (0–1).
+   * Pose strength above 1 smoothly expands head roll, torso sway, and hair reach.
    * Defaults are 0.5, 1, 0.5, and 1. Omitted values retain their current setting. */
   setMotionStyle(settings: { poseResponse?: number; poseStrength?: number; secondarySettling?: number; expressiveMotion?: number }): void;
   /** Set skirt motion, accessory motion (including garment bows) and fabric lag.

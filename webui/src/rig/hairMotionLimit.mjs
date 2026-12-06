@@ -12,12 +12,12 @@ export function updateHairMotionInput(previous, params, time) {
     lastFastTime: speed > 1.6 ? time : previous?.lastFastTime ?? -1 };
 }
 
-export function limitHairMotion(output, reference, faceWidth, input, previous = {}) {
+export function limitHairMotion(output, reference, faceWidth, input, previous = {}, boundScale = 1, elapsed) {
   let peak = 0;
   for (let i = 0; i < output.length; i += 2) {
     peak = Math.max(peak, Math.hypot(output[i] - reference[i], output[i + 1] - reference[i + 1]));
   }
-  const bound = faceWidth * .10;
+  const bound = faceWidth * (.10 * boundScale);
   const knee = bound * .35;
   let latched = previous.latched ?? false;
   let lastTrigger = previous.lastTrigger ?? -1;
@@ -25,14 +25,20 @@ export function limitHairMotion(output, reference, faceWidth, input, previous = 
     latched = true;
     lastTrigger = input.lastFastTime;
   }
-  if (latched && input && input.time > input.holdUntil && peak <= knee) latched = false;
+  const easeLimit = elapsed !== undefined;
+  // In lively motion the gravitational equilibrium can sit beyond the knee.
+  // The follower still bounds travel as the extra fast-turn limit eases out.
+  if (latched && input && input.time > input.holdUntil && (easeLimit || peak <= knee)) latched = false;
   const bounded = peak <= knee ? peak : knee + (bound - knee) * Math.tanh((peak - knee) / (bound - knee));
-  const desired = peak + (bounded - peak) * (latched ? 1 : 0);
+  const target = Number(latched);
+  const previousBlend = previous.blend ?? Number(previous.latched ?? false);
+  const blend = easeLimit ? previousBlend + (target - previousBlend) * -Math.expm1(-12 * elapsed) : target;
+  const desired = peak + (bounded - peak) * blend;
   const factor = peak > 1e-6 ? desired / peak : 1;
   // One factor for the entire layer preserves the displacement field; local
   // face pins would create hinges where the binding strength changes.
   if (factor < 1) {
     for (let i = 0; i < output.length; i++) output[i] = reference[i] + (output[i] - reference[i]) * factor;
   }
-  return { latched, lastTrigger, peak, appliedPeak: desired, bound, factor };
+  return { latched, lastTrigger, peak, appliedPeak: desired, bound, factor, ...(easeLimit ? { blend } : {}) };
 }

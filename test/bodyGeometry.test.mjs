@@ -164,3 +164,38 @@ test('wide roll rotates the painted head around the jaw while keeping the collar
     assert.ok(Math.abs(solveBodyPose({ ...wide, jaw: { ...wide.jaw, width: 2 } }, 0, 0, sign).rollSinDelta) < .02);
   }
 });
+
+test('lively roll increases smoothly while retaining orthogonal axes and a shared jaw contact', () => {
+  const body = { ...geometry, width: 80, height: 100,
+    jaw: { x: 49, y: 94, width: 28 }, collar: { x: 51, y: 115, width: 26 } };
+  const project = (pose, x, y) => {
+    const result = [0, 0];
+    projectJoint(result, pose, x, y, 1, 0, 1);
+    return result;
+  };
+  const vector = (a, b) => [b[0] - a[0], b[1] - a[1]];
+  for (const side of [-1, 1]) {
+    for (const angle of [0, .3, .7, 1]) {
+      assert.deepEqual(solveBodyPose(body, .5, -.6, side * angle, 0), solveBodyPose(body, .5, -.6, side * angle));
+    }
+    let previous = .20;
+    for (const lively of [.25, .5, .75, 1]) {
+      const pose = solveBodyPose(body, .5, -.6, side, lively);
+      const a = project(pose, 40, 50);
+      const x = vector(a, project(pose, 65, 50)), y = vector(a, project(pose, 40, 80));
+      assert.ok(Math.abs(x[0] * y[0] + x[1] * y[1]) < 1e-8);
+      const projectedTilt = Math.atan2(x[1], x[0]);
+      assert.ok(Math.abs(pose.tilt - projectedTilt) < 1e-10);
+      assert.equal(Math.sign(pose.tilt), side);
+      assert.equal(Math.sign(y[0]), -side);
+      const roll = Math.abs(pose.tilt);
+      assert.ok(roll > previous && roll - previous < .04);
+      previous = roll;
+    }
+    assert.ok(Math.abs(previous - .325) < 1e-10);
+    const pose = solveBodyPose(body, 0, 0, side, 1);
+    assert.deepEqual(project(pose, body.jaw.x, body.jaw.y),
+      project({ ...pose, rollCosDelta: 0, rollSinDelta: 0 }, body.jaw.x, body.jaw.y));
+    assert.notEqual(solveBodyPose(body, 0, 0, side * .3, 1).rollSinDelta, 0);
+  }
+});

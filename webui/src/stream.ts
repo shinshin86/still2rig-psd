@@ -17,6 +17,7 @@ let avatar: Anime25RigAvatar | null = null;
 let latest: (LiveState & { at: number }) | null = null;
 let applied = '';
 let appliedExpression: NonNullable<LiveState['activeExpression']> = 'neutral';
+let appliedCamera = '';
 let source: EventSource | null = null;
 let frame = 0;
 let active = false;
@@ -56,6 +57,10 @@ async function rebuild() {
       next.setTrackingInput(currentWeight > 0.005 ? latest?.input ?? null : null, currentWeight);
       next.setVoiceMouth(voiceMouth);
       next.setAnimationState(previous.getAnimationState());
+      if (next.runtimeKind !== previous.runtimeKind) {
+        appliedCamera = '';
+        syncCamera(next, nextCanvas);
+      }
       next.setActiveExpression(appliedExpression);
       next.setLookTarget(active ? latest?.lookTarget ?? null : null);
       canvas.replaceWith(nextCanvas); canvas = nextCanvas; avatar = next;
@@ -91,11 +96,23 @@ function applySettings(settings: LiveSettings | undefined, waiting: boolean, tar
   target.setMouthOpen(settings?.mouthOpen ?? 0);
   if (settings) { target.setMotionTuning(settings.tuning); target.setIntensity(settings.tuning.intensity ?? 1); }
 }
+function syncCamera(target: Anime25RigAvatar, viewport: HTMLCanvasElement) {
+  if (target.runtimeKind !== 'extended') return;
+  const preset = latest?.cameraPreset;
+  const view = latest?.cameraView;
+  const key = preset ?? (view ? `${view.x}:${view.y}:${view.scale}` : '');
+  if (key === appliedCamera) return;
+  appliedCamera = key;
+  if (preset) target.setCameraPreset(preset);
+  else if (view) target.setCameraView({ offsetX: view.x * viewport.width, offsetY: view.y * viewport.height, scale: view.scale });
+  else target.setCameraView(target.getViewTransform());
+}
 function sample() {
   const age = latest ? Date.now() - latest.at : Infinity;
   active = age <= 1000;
   const key = `${active}:${JSON.stringify(latest?.settings)}`;
   if (applied !== key) { applySettings(latest?.settings, !active); applied = key; }
+  if (avatar) syncCamera(avatar, canvas);
   const expression = latest?.activeExpression ?? 'neutral';
   if (expression !== appliedExpression) {
     avatar?.setActiveExpression(expression);
