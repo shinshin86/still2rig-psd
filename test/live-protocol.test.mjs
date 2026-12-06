@@ -65,6 +65,23 @@ test('optional expression settings clamp strengths and reject non-finite values'
     const bad = state(); bad.settings.parameters[key] = invalid; assert.throws(() => parseLiveState(bad));
   }
 });
+
+test('expression IDs are optional and expressive acting strength is bounded', () => {
+  assert.equal(parseLiveState(state()).activeExpression, null);
+  for (const activeExpression of [null, 'neutral', 'joy', 'shy', 'angry', 'sad', 'surprised', 'flustered', 'unamused', 'wink']) {
+    assert.equal(parseLiveState({ ...state(), activeExpression }).activeExpression, activeExpression);
+  }
+  for (const activeExpression of ['', 'Joy', 'happy', [], {}, 1, false]) {
+    assert.throws(() => parseLiveState({ ...state(), activeExpression }), /Invalid expression/);
+  }
+  const value = state();
+  value.settings.parameters.expressiveMotion = 1.5;
+  assert.equal(parseLiveState(value).settings.parameters.expressiveMotion, 1);
+  value.settings.parameters.expressiveMotion = -.1;
+  assert.equal(parseLiveState(value).settings.parameters.expressiveMotion, 0);
+  value.settings.parameters.expressiveMotion = NaN;
+  assert.throws(() => parseLiveState(value), /Invalid number/);
+});
 test('the relay clamps balance controls and ignores retired arm poses from older senders', () => {
   const value = state();
   value.settings.runtimeKind = 'extended';

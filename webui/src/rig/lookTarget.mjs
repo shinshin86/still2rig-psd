@@ -25,6 +25,7 @@ export function createLookTargetController() {
   let channels = Object.fromEntries(axes.map(([key]) => [key, channel()]));
   let pose = null;
   return {
+    hasTarget: () => target !== null,
     setTarget(point) {
       if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
         target = null;

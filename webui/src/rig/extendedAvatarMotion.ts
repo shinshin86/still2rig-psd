@@ -1,13 +1,16 @@
-import { expressionParameterNames } from '../../../src/expressionPresets.mjs';
+import { expressionParameterNames, isExpressionId } from '../../../src/expressionPresets.mjs';
 import type { PsdMotionParameters } from '../psdMotionProfile';
 import type { TrackingInput } from '../tracking/pose.mjs';
 import { advanceConversation, createConversationState } from './conversationMotion';
 import { createDetailState, sampleDetailMotion, type DetailState } from './detailMotion';
+import { advanceExpressionReaction, createExpressionReaction, startExpressionReaction, type ExpressionReaction } from './expressionReaction';
+import { advanceIrisSettle, createIrisSettle, type IrisSettle } from './irisSettle';
 import { createLookTargetController, type LookTargetState } from './lookTarget.mjs';
 import { mouthRestWeight, type MouthContour } from './mouthExpression.mjs';
 
 type Tracking = Partial<TrackingInput> | null;
 type ConversationState = ReturnType<typeof createConversationState>;
+type Reaction = ReturnType<typeof advanceExpressionReaction>;
 
 const clamp = (value: number) => Math.max(-1, Math.min(1, value));
 
@@ -16,11 +19,32 @@ const clamp = (value: number) => Math.max(-1, Math.min(1, value));
 export class ExtendedAvatarMotion {
   readonly lookTarget = createLookTargetController();
   private conversation = createConversationState();
+  private voiceTail = 0;
+  private reaction = createExpressionReaction();
+  private iris = createIrisSettle();
+  irisFrame?: ReturnType<typeof advanceIrisSettle>;
   private detail = createDetailState();
   secondary = { cloth: 0, hem: 0, ornament: 0, chest: 0 };
 
   resetConversation() {
     this.conversation = createConversationState();
+    this.voiceTail = 0;
+  }
+
+  setExpression(id: string) {
+    if (isExpressionId(id)) startExpressionReaction(this.reaction, id);
+  }
+
+  cancelExpressionReaction() {
+    this.reaction = { ...this.reaction, elapsed: 1, carry: null };
+  }
+
+  advanceReaction(dt: number) {
+    return advanceExpressionReaction(this.reaction, dt);
+  }
+
+  updateIris(params: PsdMotionParameters, dt: number, enabled: boolean) {
+    this.irisFrame = advanceIrisSettle(this.iris, dt, params.eyeOpenL, params.eyeOpenR, params.eyeX, params.eyeY, enabled);
   }
 
   balance(target: PsdMotionParameters, tracking: Tracking, trackingWeight: number, idleBody: number) {
@@ -55,17 +79,44 @@ export class ExtendedAvatarMotion {
     return true;
   }
 
-  pose(params: PsdMotionParameters, authored: PsdMotionParameters, tracking: Tracking,
-    trackingWeight: number, voice: number | null, intensity: number, dt: number) {
-    const strength = Math.min(1, intensity);
-    const direction = clamp(params.eyeX * .78 + params.angleX * .46);
-    const speech = Math.max(voice ?? 0, (tracking?.mouthOpen ?? 0) * trackingWeight);
+  pose(params: PsdMotionParameters, authored: PsdMotionParameters, tracking: Tracking, trackingWeight: number,
+    voice: number | null, intensity: number, reaction: Reaction, dt: number) {
+    const strength = Math.min(1, intensity) * params.expressiveMotion;
+    const looking = this.lookTarget.hasTarget();
+    const room = (key: 'angleX' | 'angleY' | 'angleZ' | 'body' | 'eyeX' | 'eyeY' | 'brow') => {
+      if (looking && (key === 'angleX' || key === 'angleY' || key === 'eyeX' || key === 'eyeY')) return 0;
+      if ((key === 'eyeX' || key === 'eyeY' || key === 'brow') && authored[key] !== 0) return 0;
+      return (1 - Math.abs(authored[key])) * (tracking?.[key] === undefined ? 1 : 1 - trackingWeight);
+    };
+    const add = (key: Parameters<typeof room>[0], amount: number) => {
+      params[key] = clamp(params[key] + amount * room(key) * strength);
+    };
+    for (const key of ['angleX', 'angleY', 'angleZ', 'body', 'eyeX', 'eyeY'] as const) add(key, reaction[key]);
+
+    const liftRoom = Math.min(room('body'), (1 - Math.abs(authored.angleY)) *
+      (tracking?.angleY === undefined ? 1 : 1 - trackingWeight));
+    const lift = reaction.bodyLift * liftRoom * strength;
+    const armLift = reaction.armLift * (1 - Math.abs(authored.armY)) * (1 - Math.min(1, Math.abs(authored.armPos))) *
+      room('body') * strength;
+    if (voice !== null) this.voiceTail = .7;
+    else this.voiceTail = Math.max(0, this.voiceTail - dt);
+    if (!params.conversationMotion && !this.voiceTail) {
+      return { nod: 0, lift, armLift, endBlink: false };
+    }
+
+    const direction = params.conversationMotion ? clamp(params.eyeX * .78 + params.angleX * .46) : 0;
+    const speech = Math.max(voice ?? 0, params.conversationMotion ? (tracking?.mouthOpen ?? 0) * trackingWeight : 0);
     const response = advanceConversation(this.conversation, dt, direction, speech);
-    const room = (key: 'angleZ' | 'body' | 'angleY') => (1 - Math.abs(authored[key])) *
-      (tracking?.[key] === undefined ? 1 : 1 - trackingWeight);
-    params.angleZ = clamp(params.angleZ + response.glance * .93 * room('angleZ') * strength);
-    params.body = clamp(params.body + response.shoulders * .95 * room('body') * strength);
-    return response.nod * strength * room('angleY');
+    add('angleZ', response.glance * .93 + response.tilt);
+    add('body', response.shoulders * .95);
+    add('eyeX', response.gazeX);
+    add('eyeY', response.gazeY);
+    if (response.brow && this.reaction.id === 'neutral' &&
+        !expressionParameterNames.some(name => Math.abs(authored[name as keyof PsdMotionParameters]) > .001)) {
+      add('brow', response.brow);
+    }
+    return { nod: response.nod * strength * room('angleY'), lift: lift + response.lift * liftRoom * strength,
+      armLift, endBlink: response.endBlink && strength > 0 };
   }
 
   mouthRest(tracking: Tracking, trackingWeight: number, voice: number | null) {
@@ -87,13 +138,18 @@ export class ExtendedAvatarMotion {
   }
 
   snapshot() {
-    return { conversationState: { ...this.conversation }, detailState: structuredClone(this.detail),
+    return { conversationState: { ...this.conversation }, voiceTail: this.voiceTail,
+      expressionReaction: structuredClone(this.reaction), irisSettle: structuredClone(this.iris), detailState: structuredClone(this.detail),
       lookTargetState: this.lookTarget.snapshot() };
   }
 
-  restore(state: { conversationState?: ConversationState; detailState?: DetailState; lookTargetState?: LookTargetState }) {
+  restore(state: { conversationState?: ConversationState; voiceTail?: number; expressionReaction?: ExpressionReaction;
+    irisSettle?: IrisSettle; detailState?: DetailState; lookTargetState?: LookTargetState }) {
     this.lookTarget.restore(state.lookTargetState);
-    this.conversation = state.conversationState ? { ...state.conversationState } : createConversationState();
+    this.conversation = { ...createConversationState(), ...state.conversationState };
+    this.voiceTail = state.voiceTail ?? 0;
+    if (state.expressionReaction) this.reaction = structuredClone(state.expressionReaction);
+    this.iris = state.irisSettle ? structuredClone(state.irisSettle) : createIrisSettle();
     this.detail = state.detailState?.hem ? structuredClone(state.detailState) : createDetailState();
   }
 }

@@ -5,6 +5,8 @@ export const expressionPresets = Object.freeze(config.presets.map(item => Object
   ...item, values: Object.freeze({ ...item.values }),
 })));
 
+export const isExpressionId = value => expressionPresets.some(preset => preset.id === value);
+
 export function expressionPresetAvailability(id, parts = []) {
   const available = new Set(parts);
   const required = { angry: ['eyes_angry'], sad: ['eyes_sad'], shy: ['eyes_shy'],
