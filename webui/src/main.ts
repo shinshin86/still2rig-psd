@@ -1,5 +1,6 @@
 import { detailLayers } from './rig/detailMotion';
-import { expressionPresets, expressionParameterNames, expressionPresetValues, expressionPresetAvailability } from '../../src/expressionPresets.mjs';
+import { expressionPresets, expressionParameterNames, expressionPresetValues, expressionPresetAvailability, isExpressionId } from '../../src/expressionPresets.mjs';
+import type { ExpressionId } from '../../src/motionRegions.mjs';
 import { expressionRequestGroups, expressionGroupState, selectedExpressionArtwork, expressionFlowRequest, expressionArtworkLabel } from '../../src/expressionFlow.mjs';
 import { requestedExpressions } from '../../src/expressions.mjs';
 import { expressionShortcut } from './expressionShortcuts.mjs';
@@ -497,7 +498,7 @@ function syncAdvancedParameterControl(name: PsdMotionParameterName): void {
 
 let expressionAnimation = 0;
 const expressionTransition = createExpressionTransition(expressionParameterNames);
-let selectedExpressionId: string | null = 'neutral';
+let selectedExpressionId: ExpressionId | null = 'neutral';
 function stopExpressionTransition(): void {
   cancelAnimationFrame(expressionAnimation);
   expressionTransition.cancel();
@@ -512,7 +513,7 @@ function advanceExpression(now: number): void {
   }
   applyAvatarMotionMode(currentMode);
 }
-function syncExpressionSelection(id: string | null): void {
+function syncExpressionSelection(id: ExpressionId | null): void {
   selectedExpressionId = id;
   avatar?.setActiveExpression(id ?? 'neutral');
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-expression-preset]')) {
@@ -523,7 +524,7 @@ function syncExpressionSelection(id: string | null): void {
 }
 
 function selectExpression(id: string): void {
-  if (!expressionPresets.some(item => item.id === id) || !expressionPresetAvailability(id, avatarParts).available || selectedExpressionId === id) return;
+  if (!isExpressionId(id) || !expressionPresetAvailability(id, avatarParts).available || selectedExpressionId === id) return;
   const began = performance.now();
   // Retarget from the current wall-clock value, even if no animation frame ran.
   advanceExpression(began);
@@ -577,6 +578,7 @@ function resetAdvancedProfileParameters(): void {
 
 function createAdvancedParameterControls(): void {
   const hairTiming = requireElement<HTMLElement>('#hair-timing-controls');
+  const defaults = createDefaultPsdMotionProfile('extended').parameters;
   const definitions = PSD_MOTION_PARAMETER_DEFINITIONS.filter(
     (definition) => !BASIC_PARAMETER_KEYS.has(definition.key) && !definition.hidden,
   );
@@ -607,7 +609,7 @@ function createAdvancedParameterControls(): void {
       name.textContent = PARAMETER_LABELS[definition.key] ?? definition.label;
       const defaultValue = document.createElement('span');
       defaultValue.className = 'parameter-default';
-      defaultValue.textContent = `最初の値 ${formatParameterValue(DEFAULT_PSD_MOTION_PARAMETERS[definition.key], definition.step)}`;
+      defaultValue.textContent = `最初の値 ${formatParameterValue(defaults[definition.key], definition.step)}`;
       heading.append(name, defaultValue);
       const inputRow = document.createElement('span');
       inputRow.className = 'parameter-input-row';
@@ -2250,6 +2252,7 @@ function installEventListeners(): void {
     advanceExpression(performance.now());
     return activeGeneratedPsdId && avatar ? {
     psd: activeGeneratedPsdId, input: liveInput, weight: liveWeight, voiceMouth, lookTarget: liveLookTarget,
+    activeExpression: selectedExpressionId ?? 'neutral',
     layerOrder: layerOrderSignature(currentLayerOrder) === layerOrderSignature(originalLayerOrder) ? null : [...currentLayerOrder],
     settings: { runtimeKind: avatar.runtimeKind, mode: currentMode, autoBlink: autoBlinkEnabled, eyeOpen, mouthOpen,
       parameters: { ...profileParameters }, tuning: { ...motionTuning } },

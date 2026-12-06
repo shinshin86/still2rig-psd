@@ -305,19 +305,37 @@ test('a plate inherits affine shear from its own layer and feathers into adjoini
 });
 
 test('a mapped expression eases to its angle and returns to rest on neutral or an unmapped expression', () => {
-  const mesh = createIsolatedSurface({ ...fineRegion, expressionAngles: { joy: .36, neutral: .7 } });
-  const i = vertex(mesh, 50, 70);
-  frame(mesh, 1 / 60, { activeExpression: 'neutral' });
-  near(mesh.cur[i], 50);
-  frame(mesh, 1 / 60, { activeExpression: 'joy' });
-  assert.ok(mesh.cur[i] < 50 && mesh.cur[i] > 49.5);
-  for (let n = 0; n < 180; n++) frame(mesh, 1 / 60, { activeExpression: 'joy' });
-  const restingAngle = Math.atan2(50 - mesh.cur[i], mesh.cur[i + 1] - 50);
-  near(restingAngle, .36, .025);
-  frame(mesh, 1 / 60, { activeExpression: 'sad' });
-  assert.ok(mesh.cur[i] < 45);
-  for (let n = 0; n < 180; n++) frame(mesh, 1 / 60, { activeExpression: 'neutral' });
-  near(mesh.cur[i], 50);
+  for (const gain of [0, 1]) {
+    const mesh = createIsolatedSurface({ ...fineRegion, id: 'tuft', expressionAngles: { joy: .36, neutral: .7 }, physics: { gain } });
+    const i = vertex(mesh, 50, 70);
+    frame(mesh, 1 / 60, { activeExpression: 'neutral' });
+    near(mesh.cur[i], 50);
+    frame(mesh, 1 / 60, { activeExpression: 'joy' });
+    assert.ok(mesh.cur[i] < 50 && mesh.cur[i] > 49.5);
+    for (let n = 0; n < 360; n++) frame(mesh, 1 / 60, { activeExpression: 'joy' });
+    near(Math.atan2(50 - mesh.cur[i], mesh.cur[i + 1] - 50), .36, 1e-5);
+    frame(mesh, 1 / 60, { activeExpression: 'sad' });
+    assert.ok(mesh.cur[i] < 45);
+    for (let n = 0; n < 180; n++) frame(mesh, 1 / 60, { activeExpression: 'neutral' });
+    near(mesh.cur[i], 50);
+    frame(mesh, 1 / 10, { impulses: new Map([['tuft', 2]]) });
+    assert.ok(mesh.cur[i] < 48);
+  }
+});
+
+test('a leaning tuft droops a little unless its gravity is turned off', () => {
+  const angle = .38, cos = Math.cos(angle), sin = Math.sin(angle);
+  const tilted = base.map((value, i) => i % 2 ? 50 + (base[i - 1] - 50) * sin + (value - 50) * cos
+    : 50 + (value - 50) * cos - (base[i + 1] - 50) * sin);
+  const displacements = [undefined, 0, 2].map(gravity => {
+    const tuft = createIsolatedSurface({ ...fineRegion, physics: { gravity } });
+    const i = vertex(tuft, 50, 70);
+    for (let n = 0; n < 120; n++) frame(tuft, 1 / 60, undefined, tilted);
+    return tuft.cur[i] - tuft.reference[i];
+  });
+  assert.ok(displacements[0] > .8 && displacements[0] < 1.3);
+  near(displacements[1], 0);
+  assert.ok(displacements[2] > 1.8 * displacements[0]);
 });
 
 test('seeded idle pulses preserve their timing across frame rates, pauses and cloned animation state', () => {

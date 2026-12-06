@@ -16,6 +16,7 @@ document.body.style.backgroundColor = backgroundColor;
 let avatar: Anime25RigAvatar | null = null;
 let latest: (LiveState & { at: number }) | null = null;
 let applied = '';
+let appliedExpression: NonNullable<LiveState['activeExpression']> = 'neutral';
 let source: EventSource | null = null;
 let frame = 0;
 let active = false;
@@ -55,6 +56,7 @@ async function rebuild() {
       next.setTrackingInput(currentWeight > 0.005 ? latest?.input ?? null : null, currentWeight);
       next.setVoiceMouth(voiceMouth);
       next.setAnimationState(previous.getAnimationState());
+      next.setActiveExpression(appliedExpression);
       next.setLookTarget(active ? latest?.lookTarget ?? null : null);
       canvas.replaceWith(nextCanvas); canvas = nextCanvas; avatar = next;
       previous.dispose();
@@ -94,6 +96,11 @@ function sample() {
   active = age <= 1000;
   const key = `${active}:${JSON.stringify(latest?.settings)}`;
   if (applied !== key) { applySettings(latest?.settings, !active); applied = key; }
+  const expression = latest?.activeExpression ?? 'neutral';
+  if (expression !== appliedExpression) {
+    avatar?.setActiveExpression(expression);
+    appliedExpression = expression;
+  }
   currentWeight = latest ? latest.weight * Math.exp(-Math.max(0, age - 1000) / 180) : 0;
   avatar?.setTrackingInput(currentWeight > 0.005 ? latest!.input : null, currentWeight);
   lookTarget = active ? latest?.lookTarget ?? null : null;

@@ -4,6 +4,7 @@ import type { LookTarget } from './lookTarget.mjs';
 import { measureBody, nearestMount, projectJoint, solveBodyPose, turnAllowance } from './bodyGeometry.mjs';
 import { advanceShoulders, shoulderWeights } from './shoulderTurn.mjs';
 import { ExtendedAvatarMotion } from './extendedAvatarMotion';
+import { breathingWave } from './conversationMotion';
 import { advanceHairFollower, createHairFollower, type HairFollower } from './hairFollowThrough';
 import { clampRegionImpulse, createRegionSurface, projectRegionSurface, moveRegions,
   type MoveRegionsOptions, type RegionBindings } from './regionMotion';
@@ -90,6 +91,7 @@ interface StrandSpring {
   stiff: SpringAxis;
   soft: SpringAxis;
   follower?: HairFollower;
+  liftFollower?: HairFollower;
   phase: number;
 }
 
@@ -164,6 +166,7 @@ interface AnimationState extends Partial<ReturnType<ExtendedAvatarMotion['snapsh
   eyeDrawings?: Record<'L' | 'R', EyeDrawing>;
   mouthSelection?: MouthSelection;
   speechWidth?: number;
+  actingBlink?: { pending: number; fast: boolean; readyAt: number };
   current: MotionParams; blinkT: number; nextBlink: number; nextRandom: number;
   randomTarget: { ax: number; ay: number; az: number; bd: number; ex: number; ey: number };
   idle?: IdleChoreography;
@@ -604,7 +607,7 @@ function createRenderLayer(
     layer.spr = strands.map((_, index) => ({
       stiff: { x: 0, v: 0, dx: 0 },
       soft: { x: 0, v: 0, dx: 0 },
-      ...(motion ? { follower: createHairFollower() } : {}),
+      ...(motion ? { follower: createHairFollower(), liftFollower: createHairFollower() } : {}),
       phase: index * 1.37 + layer.z,
     }));
 
@@ -996,6 +999,8 @@ function createRenderer(
   let hairLimitInput: HairMotionInput | null = null;
   let blinkT = -1;
   let nextBlink = last + 1800;
+  const actingBlink = motion ? { pending: 0, fast: false, readyAt: 0 } : undefined;
+  let actingLift = 0;
   let nextRandom = 0;
   let intensity = 1;
   let motionTuning: Anime25MotionTuning = {
@@ -1099,6 +1104,8 @@ function createRenderer(
   }
 
   function deform(layer: RenderLayer, params: MotionParams) {
+    const iris = layer.bn === 'irides' && (layer.side === 'L' || layer.side === 'R') ? motion?.irisFrame?.[layer.side] : undefined;
+    const irisStrength = iris && motionEnabled ? params.expressiveMotion * params.detailMotion * Math.min(1, intensity) : 0;
     if (layer.side === 'L' || layer.side === 'R') params = eyeSlotParameters(params, layer.side, eyeDrawings[layer.side], eyeFrames[layer.side]);
     const base = layer.base;
     const output = layer.cur;
@@ -1241,6 +1248,10 @@ function createRenderer(
         if (layer.bn === 'irides') {
           x = eyeAnchor.icx + (x - eyeAnchor.icx) * params.irisScale;
           y = eyeAnchor.icy + (y - eyeAnchor.icy) * params.irisScale;
+          if (iris && irisStrength) {
+            x += (iris.scaleX * (x - eyeAnchor.icx) + iris.offsetX * faceScale) * irisStrength;
+            y += (iris.scaleY * (y - eyeAnchor.icy) + iris.offsetY * faceScale) * irisStrength;
+          }
           x += params.eyeX * 11 * faceScale;
           y += params.eyeY * 6 * faceScale;
           if(fallbackNarrow) {
@@ -1399,6 +1410,7 @@ function createRenderer(
         (layer.group === 'body'
           ? params.breath * 2 * BREATH_SCALE
           : params.breathHead * 1.6 * BREATH_SCALE) * faceScale;
+      if (actingLift) y -= actingLift * faceScale;
 
       if (layer.bn === 'topwear' && y < chest.cy) {
         y -=
@@ -1443,11 +1455,13 @@ function createRenderer(
         const softMix = u ** 1.2 * (isFrontHair ? params.fhSoft : params.soft);
         let dx = 0;
         let tipDisplacement = 0;
+        let verticalTip = 0;
         for (let strand = 0; strand < strandCount; strand += 1) {
           const weight = layer.sw[vertex * strandCount + strand];
           if (weight < 0.001) continue;
           const spring = layer.spr[strand];
           if (followMix > 0 && spring.follower) tipDisplacement += weight * spring.follower.offset;
+          if (followMix > 0 && spring.liftFollower) verticalTip += weight * spring.liftFollower.offset;
           dx +=
             weight *
             (spring.stiff.dx * (1 - softMix) + spring.soft.dx * softMix);
@@ -1468,6 +1482,7 @@ function createRenderer(
           }
           x += dx * amplitude * (1 - followMix) + travel * followMix;
           y += Math.abs(dx) * amplitude * .12 * (1 - followMix);
+          if (verticalTip) y -= clamp(verticalTip * tipGain, -2 * faceScale, 2 * faceScale) * free * free * followMix;
         } else {
           x += dx * amplitude;
           y += Math.abs(dx) * amplitude * .12;
@@ -1554,7 +1569,7 @@ function createRenderer(
     mountPoint[0] += shoulderState.turn * shoulderX;
     mountPoint[1] += shoulderState.turn * shoulderY;
     const breath = layer.group === 'body' ? params.breath * 2 : params.breathHead * 1.6;
-    const rx = mountPoint[0] - bodyPivot.cx, ry = mountPoint[1] - bodyPivot.cy - breath * BREATH_SCALE * faceScale;
+    const rx = mountPoint[0] - bodyPivot.cx, ry = mountPoint[1] - bodyPivot.cy - (breath * BREATH_SCALE + actingLift) * faceScale;
     mountPoint[0] = bodyPivot.cx + cos * rx - sin * ry;
     mountPoint[1] = bodyPivot.cy + sin * rx + cos * ry;
     if (params.weightShift) applyWeightShift(mountPoint, weightSupport, params.weightShift);
@@ -1565,6 +1580,7 @@ function createRenderer(
     const time = now / 1000;
     Object.assign(target, base, { breath: 0, breathHead: 0 });
     const activeIntensity = motionEnabled ? intensity : 0;
+    const reaction = motion?.advanceReaction(dt);
     const idleIntensity = profile.automation.idle ? activeIntensity : 0;
     const randomIntensity = profile.automation.randomMotion
       ? activeIntensity
@@ -1622,6 +1638,27 @@ function createRenderer(
     target.eyeX = clamp(target.eyeX + randomTarget.ex * actingIntensity, -1, 1);
     target.eyeY = clamp(target.eyeY + randomTarget.ey * actingIntensity, -1, 1);
 
+    const canCue = Boolean(actingBlink && activeIntensity && base.expressiveMotion && profile.automation.blink &&
+      eyeOpenOverride === null && !(trackingWeight > 0 &&
+        (trackingInput?.eyeOpenL !== undefined || trackingInput?.eyeOpenR !== undefined)));
+    if (actingBlink) {
+      if (!canCue) actingBlink.pending = 0;
+      else if (reaction?.blinkCue === 'hold') {
+        actingBlink.pending = 0;
+        nextBlink = Math.max(nextBlink, now + 1100);
+      } else if (reaction?.blinkCue === 'double') {
+        actingBlink.pending = 2;
+        actingBlink.readyAt = now;
+      }
+      if (blinkT < 0) {
+        actingBlink.fast = actingBlink.pending > 0 && now >= actingBlink.readyAt;
+        if (actingBlink.fast) {
+          blinkT = 0;
+          actingBlink.pending--;
+          nextBlink = Math.max(nextBlink, now + 650);
+        }
+      }
+    }
     if (
       motionEnabled &&
       profile.automation.blink &&
@@ -1633,12 +1670,15 @@ function createRenderer(
       if (Math.random() < 0.18) nextBlink = now + 280;
     }
     if (motionEnabled && profile.automation.blink && blinkT >= 0) {
-      blinkT += dt;
+      blinkT += actingBlink?.fast ? dt * 3.5 : dt;
       let value = 1;
       if (blinkT < 0.08) value = 1 - blinkT / 0.08;
       else if (blinkT < 0.42) value = 0;
       else if (blinkT < 0.58) value = (blinkT - 0.42) / 0.16;
-      else blinkT = -1;
+      else {
+        blinkT = -1;
+        if (actingBlink?.pending) actingBlink.readyAt = now + 85;
+      }
       target.eyeOpenL = Math.min(target.eyeOpenL, value);
       target.eyeOpenR = Math.min(target.eyeOpenR, value);
     } else if (!profile.automation.blink) {
@@ -1692,9 +1732,17 @@ function createRenderer(
     dragInertia.y += dragInertia.vy * dt;
 
     const params = { ...current };
-    phraseNod = motion && target.conversationMotion
-      ? motion.pose(params, profile.parameters, trackingInput, trackingWeight, voiceMouth, activeIntensity, dt * response) : 0;
+    if (motion) params.expressiveMotion = base.expressiveMotion;
+    const acting = motion && reaction
+      ? motion.pose(params, profile.parameters, trackingInput, trackingWeight, voiceMouth, activeIntensity, reaction, dt) : undefined;
+    actingLift = (acting?.lift ?? 0) * Math.min(1.5, params.poseStrength);
+    phraseNod = acting?.nod ?? 0;
+    if (canCue && actingBlink && acting?.endBlink && !actingBlink.pending && blinkT < 0) {
+      actingBlink.pending = 1;
+      actingBlink.readyAt = now;
+    }
     if (motionEnabled) motion?.lookTarget.apply(params, profile.parameters, trackingInput, trackingWeight, dt, response);
+    motion?.updateIris(params, dt, activeIntensity > 0 && params.expressiveMotion * base.detailMotion > 0);
     for (const side of ['L', 'R'] as const) {
       const smile = hasEyeSmile[side] ? Math.max(smileForSide(params, side), side === 'L' ? params.eyeWinkL : params.eyeWinkR) : 0;
       eyeDrawings[side] = eyeSlots[side].resolveFrame({...drawnShape(params,side),smile,
@@ -1728,16 +1776,14 @@ function createRenderer(
     params.angleZ = clamp(params.angleZ + dragInertia.x * 0.22 * motionTuning.dragScale, -1, 1);
     params.body = clamp(params.body + dragInertia.x * 0.12 * motionTuning.dragScale, -1, 1);
     params.angleY = clamp(params.angleY + dragInertia.y * 0.1 * motionTuning.dragScale, -1, 1);
-    params.breath =
-      idleIntensity * motionTuning.breathScale *
-        (0.5 + 0.5 * Math.sin((time * 2 * Math.PI) / 3.4)) -
-      dragInertia.y * 0.22 * motionTuning.dragScale;
-    params.breathHead =
-      idleIntensity * motionTuning.breathScale *
-        (0.5 + 0.5 * Math.sin((time * 2 * Math.PI) / 3.4 - 0.6)) -
-      dragInertia.y * 0.14 * motionTuning.dragScale;
+    const breathPhase = (time * 2 * Math.PI) / 3.4;
+    const breath = motion ? breathingWave(time, params.expressiveMotion) : 0.5 + 0.5 * Math.sin(breathPhase);
+    const breathHead = motion ? breathingWave(time, params.expressiveMotion, -.6) : 0.5 + 0.5 * Math.sin(breathPhase - 0.6);
+    const breathScale = idleIntensity * motionTuning.breathScale;
+    params.breath = breathScale * breath - dragInertia.y * 0.22 * motionTuning.dragScale;
+    params.breathHead = breathScale * breathHead - dragInertia.y * 0.14 * motionTuning.dragScale;
     // Idle gestures and the slider lift the hands; each breath adds a trace.
-    armRaise = idleValues.arm * actingIntensity + idleIntensity * params.breath * .6;
+    armRaise = idleValues.arm * actingIntensity + idleIntensity * params.breath * .6 + (acting?.armLift ?? 0);
     // Gravity keeps a hanging arm closer to vertical while the torso leans,
     // and the spring makes it lag, overshoot a little and settle.
     const bodyDegrees = params.body * 0.028 * 180 / Math.PI;
@@ -1752,7 +1798,7 @@ function createRenderer(
     for (const layer of layers) {
       const arm = layer.arm;
       if (!arm || arm.front !== armPose.front) continue;
-      let lift = arm.front ? idleIntensity * params.breath * .4
+      let lift = arm.front ? idleIntensity * params.breath * .4 + (acting?.armLift ?? 0)
         : Math.max(-arm.support.rest - ARM_INWARD_DEGREES,
           armParameterDegrees(params.armY, arm.support.rest) + armRaise + swing);
       if (armPose.leaving) lift = handoff(arm, false);
@@ -1861,9 +1907,22 @@ function createRenderer(
           const softness = layer.bn === 'front hair' ? params.fhSoft : params.soft;
           advanceHairFollower(spring.follower, bodyPose ? rootTravel : hairRoot, wind * faceScale,
             strand.tipY - strand.rootY, faceHeight, params.detailHairLag, softness, hairAfter, dt);
+          const vertical = spring.liftFollower;
+          if (vertical && (actingLift || vertical.ready)) {
+            const root = actingLift * faceScale * bodyCos;
+            advanceHairFollower(vertical, root, 0, strand.tipY - strand.rootY, faceHeight, params.detailHairLag, softness, hairAfter, dt);
+            if (!root && Math.abs(vertical.offset) < .0001 && Math.abs(vertical.velocity) < .001) {
+              vertical.ready = false;
+              vertical.offset = 0;
+            }
+          }
         } else if (spring.follower) {
           spring.follower.ready = false;
           spring.follower.offset = 0;
+          if (spring.liftFollower) {
+            spring.liftFollower.ready = false;
+            spring.liftFollower.offset = 0;
+          }
         }
         let kk = 70;
         let damping = 9 - tail * 6;
@@ -1914,7 +1973,10 @@ function createRenderer(
     }
     const params = advancePose(now, dt, profile, base);
 
-    if (regionOptions) regionOptions.idleActive = motionEnabled && profile.automation.idle;
+    if (regionOptions) {
+      regionOptions.idleActive = motionEnabled && profile.automation.idle;
+      regionOptions.actingLift = -actingLift * faceScale;
+    }
     // Attachments sample the host's current coarse pose, independent of paint order.
     if (hostLayers) for (const layer of hostLayers.values()) deformLayer(layer, params);
 
@@ -2152,6 +2214,8 @@ function createRenderer(
       motionEnabled = value;
       if (!value) {
         blinkT = -1;
+        motion?.cancelExpressionReaction();
+        if (actingBlink) actingBlink.pending = 0;
         randomTarget.ax = 0;
         randomTarget.ay = 0;
         randomTarget.az = 0;
@@ -2162,7 +2226,7 @@ function createRenderer(
       }
     },
     setMotionProfile(profile: PsdMotionProfile) {
-      if (!profile.parameters.conversationMotion && profileRuntime.getProfile().parameters.conversationMotion) {
+      if (voiceMouth === null && !profile.parameters.conversationMotion && profileRuntime.getProfile().parameters.conversationMotion) {
         motion?.resetConversation();
       }
       const wasBlinkEnabled = profileRuntime.getProfile().automation.blink;
@@ -2183,6 +2247,8 @@ function createRenderer(
       }
     },
     setActiveExpression(id) {
+      motion?.setExpression(id);
+      if (!motionEnabled) motion?.cancelExpressionReaction();
       if (regionOptions) regionOptions.activeExpression = id;
     },
     triggerRegionImpulse(regionId, impulse) {
@@ -2218,6 +2284,7 @@ function createRenderer(
     getAnimationState() {
       const regionStates = new Map(layers.filter(l => l.surface).map(l => [l.name, l.surface!.regions.map(b => structuredClone(b.state))]));
       return { ...motion?.snapshot(), regionStates,
+        ...(actingBlink ? { actingBlink: { ...actingBlink } } : {}),
         ...(regionOptions ? { activeExpression: regionOptions.activeExpression } : {}),
         ...(regionImpulses?.size ? { regionImpulses: new Map(regionImpulses) } : {}),
         shoulderState: { ...shoulderState }, mountStates: mounts.map(mount => structuredClone(mount.state)), speechWidth, current: { ...current }, breezePhase, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
@@ -2246,6 +2313,7 @@ function createRenderer(
       else if(state.eyeDrawings)for(const side of ['L','R'] as const)eyeSlots[side].setState(state.eyeDrawings[side]);
       Object.assign(current, state.current); Object.assign(randomTarget, state.randomTarget); Object.assign(bounce, state.bounce);
       if (state.idle) idle = structuredClone(state.idle);
+      if (actingBlink) Object.assign(actingBlink, state.actingBlink ?? { pending: 0, fast: false, readyAt: 0 });
       for (const layer of layers) if (layer.arm) Object.assign(layer.arm.spring, state.armSprings?.get(layer.name) ?? { angle: 0, velocity: 0 });
       Object.assign(armPose, state.armPose ?? { front: false, leaving: false, started: 0 });
       for (const layer of layers) if (layer.arm) layer.arm.visible = hasFrontArms ? layer.arm.front === armPose.front : !layer.arm.front;
@@ -2258,6 +2326,7 @@ function createRenderer(
           Object.assign(spring.soft, saved.soft);
           spring.phase = saved.phase;
           if (spring.follower && saved.follower) Object.assign(spring.follower, saved.follower);
+          if (spring.liftFollower && saved.liftFollower) Object.assign(spring.liftFollower, saved.liftFollower);
         });
       }
       // Draw the replacement before it becomes visible; keep the current pose at dt=0.

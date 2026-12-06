@@ -13,6 +13,7 @@ export interface MoveRegionsOptions {
   idleActive?: boolean;
   impulses?: ReadonlyMap<string, number>;
   hostMeshes?: ReadonlyMap<string, HostMeshSample>;
+  actingLift?: number;
 }
 
 export function clampRegionImpulse(value: number) {
@@ -402,9 +403,11 @@ function movePanel(b: RegionBindings[number], reference: Float32Array, base: Flo
   settling /= region.physics?.damping ?? 1;
   const gain = region.physics?.gain ?? (rigid ? .5 : 1);
   const gravityScale = region.physics?.gravity ?? 1;
-  const secondary = b.extended ? advancePanelMotion(b, frame?.y ?? rootY, elapsed, strength > 0, rate, settling, options) : undefined;
+  const actingLift = options?.actingLift ?? 0;
+  const secondary = b.extended || actingLift || state.motion
+    ? advancePanelMotion(b, b.extended ? frame?.y ?? rootY : actingLift, elapsed, strength > 0, rate, settling, options) : undefined;
   const bounce = Math.tanh((secondary?.bounce.position ?? 0) * gain * (region.physics?.bounce ?? 1) * strength);
-  const expressiveAngle = secondary?.angle.position ?? 0;
+  const expressiveAngle = Math.max(-.9, Math.min(.9, secondary?.angle.position ?? 0));
   // A skirt turns with the hips even when its central pin barely translates.
   // Feed that turn to the follower so a held pose can still settle.
   const drive = (rootX - region.pivot[0]) / b.length - tilt * gravityScale + (hem ? .31 * bodyTurn : 0);
@@ -454,13 +457,12 @@ function movePanel(b: RegionBindings[number], reference: Float32Array, base: Flo
   // carries the bend from its middle towards a later, more mobile free edge.
   const looseRibbon = region.material === 'ribbon' || region.bow?.kind === 'tail';
   const limit = rigid ? .14 : chain ? .64 : looseRibbon || tuft ? .43 : .25;
-  const gravity = -tilt * gravityScale * (chain ? 1 : looseRibbon ? .55 : tuft || rigid ? 0 : .25);
+  const gravity = -tilt * gravityScale * (chain ? 1 : looseRibbon ? .55 : tuft ? .15 : rigid ? 0 : .25);
   const angle = (lagged: number) => {
     const passive = gravity - lagged;
-    if (rigid) return limit * Math.tanh((passive + expressiveAngle) * gain * strength / limit);
-    return (limit * Math.tanh(passive * gain / limit) + .9 * Math.tanh(expressiveAngle * gain / .9)) * strength;
+    return (limit * Math.tanh(passive * gain / limit) + expressiveAngle) * strength;
   };
-  const middle = angle(chain ? response.ornament : response.cloth);
+  const middle = angle(chain ? response.ornament : response.cloth) * (region.stiff ? 1 - .18 * bounce : 1);
   const end = chain ? middle : angle(response.hem);
   const fixed = hem || tuft || b.rigid ? 0 : ornamentRoot;
   const pivotX = rootX + fixed * axisX, pivotY = rootY + fixed * axisY;
@@ -480,7 +482,7 @@ function movePanel(b: RegionBindings[number], reference: Float32Array, base: Flo
     const projection = tuft ? 1.5 * squash * (x * ux + y * uy) : 0;
     const stretchX = tuft ? projection * ux - .5 * squash * x : 0;
     const stretchY = tuft ? projection * uy - .5 * squash * y : 0;
-    const lift = rigid ? bob : hem || looseRibbon ? bob * bend : 0;
+    const lift = rigid ? bob : hem || looseRibbon || (chain && !region.stiff) ? bob * bend : 0;
     points[index] += (cosDelta * x - sin * y + (cosDelta + 1) * stretchX - sin * stretchY) * freedom;
     points[index + 1] += (sin * x + cosDelta * y + sin * stretchX + (cosDelta + 1) * stretchY + lift) * freedom;
   }

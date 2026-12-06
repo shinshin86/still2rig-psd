@@ -28,7 +28,7 @@ export const loadAvatar: typeof LoadAvatar = async (canvas, psd) => {
     },
     triggerRegionImpulse: avatar.triggerRegionImpulse,
     setMotionStyle(settings) {
-      for (const key of ['poseResponse', 'poseStrength', 'secondarySettling'] as const) {
+      for (const key of ['poseResponse', 'poseStrength', 'secondarySettling', 'expressiveMotion'] as const) {
         const value = settings[key];
         if (typeof value === 'number' && Number.isFinite(value)) profile.parameters[key] = value;
       }
