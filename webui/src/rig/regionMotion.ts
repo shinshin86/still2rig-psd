@@ -14,6 +14,7 @@ export interface MoveRegionsOptions {
   impulses?: ReadonlyMap<string, number>;
   hostMeshes?: ReadonlyMap<string, HostMeshSample>;
   actingLift?: number;
+  chainFlex?: number;
 }
 
 export function clampRegionImpulse(value: number) {
@@ -463,7 +464,8 @@ function movePanel(b: RegionBindings[number], reference: Float32Array, base: Flo
     return (limit * Math.tanh(passive * gain / limit) + expressiveAngle) * strength;
   };
   const middle = angle(chain ? response.ornament : response.cloth) * (region.stiff ? 1 - .18 * bounce : 1);
-  const end = chain ? middle : angle(response.hem);
+  const chainFlex = chain && !region.stiff ? options?.chainFlex ?? 0 : 0;
+  const end = !chain || chainFlex ? angle(response.hem) : middle;
   const fixed = hem || tuft || b.rigid ? 0 : ornamentRoot;
   const pivotX = rootX + fixed * axisX, pivotY = rootY + fixed * axisY;
   const length = Math.hypot(axisX, axisY);
@@ -474,7 +476,8 @@ function movePanel(b: RegionBindings[number], reference: Float32Array, base: Flo
     if (!weight || (!tuft && !b.rigid && along <= fixed)) continue;
     const freedom = fixed ? weight * smooth((along - fixed) * 7) : weight;
     const bend = along * (2 - along);
-    const rotation = chain || rigid ? middle : tuft ? middle + (end - middle) * smooth(along) : (middle + (end - middle) * along) * bend;
+    const rotation = chainFlex ? middle + (end - middle) * smooth(along) * .65 * chainFlex
+      : chain || rigid ? middle : tuft ? middle + (end - middle) * smooth(along) : (middle + (end - middle) * along) * bend;
     const sin = Math.sin(rotation), cosDelta = Math.cos(rotation) - 1;
     const lx = base[index] - anchor[0], ly = base[index + 1] - anchor[1];
     const x = (frame ? frame.x + frame.xx * lx + frame.xy * ly : reference[index]) - pivotX;

@@ -9,6 +9,7 @@ import { advanceIdleFluid, createIdleFluid } from './idleFluid';
 import { advanceIrisSettle, createIrisSettle, type IrisSettle } from './irisSettle';
 import { createLookTargetController, type LookTargetState } from './lookTarget.mjs';
 import { mouthRestWeight, type MouthContour } from './mouthExpression.mjs';
+import { advanceOrganicIdle, createOrganicIdle } from './organicIdle';
 
 type Tracking = Partial<TrackingInput> | null;
 type ConversationState = ReturnType<typeof createConversationState>;
@@ -25,6 +26,7 @@ export class ExtendedAvatarMotion {
   private reaction = createExpressionReaction();
   private stance = createExpressionStance();
   private fluid = createIdleFluid();
+  private organic = createOrganicIdle();
   private iris = createIrisSettle();
   irisFrame?: ReturnType<typeof advanceIrisSettle>;
   private detail = createDetailState();
@@ -49,6 +51,14 @@ export class ExtendedAvatarMotion {
 
   updateIris(params: PsdMotionParameters, dt: number, enabled: boolean) {
     this.irisFrame = advanceIrisSettle(this.iris, dt, params.eyeOpenL, params.eyeOpenR, params.eyeX, params.eyeY, enabled);
+  }
+
+  advanceOrganicIdle(dt: number) {
+    return advanceOrganicIdle(this.organic, dt, 1, Math.random);
+  }
+
+  resetOrganicIdle() {
+    this.organic = createOrganicIdle();
   }
 
   balance(target: PsdMotionParameters, tracking: Tracking, trackingWeight: number, idleBody: number) {
@@ -155,12 +165,13 @@ export class ExtendedAvatarMotion {
   snapshot() {
     return { conversationState: { ...this.conversation }, voiceTail: this.voiceTail,
       expressionReaction: structuredClone(this.reaction), irisSettle: structuredClone(this.iris), detailState: structuredClone(this.detail),
-      expressionStance: structuredClone(this.stance), idleFluid: { ...this.fluid },
+      expressionStance: structuredClone(this.stance), idleFluid: { ...this.fluid }, organicIdle: structuredClone(this.organic),
       lookTargetState: this.lookTarget.snapshot() };
   }
 
   restore(state: { conversationState?: ConversationState; voiceTail?: number; expressionReaction?: ExpressionReaction;
     expressionStance?: ExpressionStance; idleFluid?: ReturnType<typeof createIdleFluid>;
+    organicIdle?: ReturnType<typeof createOrganicIdle>;
     irisSettle?: IrisSettle; detailState?: DetailState; lookTargetState?: LookTargetState }) {
     this.lookTarget.restore(state.lookTargetState);
     this.conversation = { ...createConversationState(), ...state.conversationState };
@@ -168,6 +179,7 @@ export class ExtendedAvatarMotion {
     if (state.expressionReaction) this.reaction = structuredClone(state.expressionReaction);
     this.stance = state.expressionStance ? structuredClone(state.expressionStance) : createExpressionStance();
     this.fluid = state.idleFluid ? { ...state.idleFluid } : createIdleFluid();
+    this.organic = state.organicIdle ? structuredClone(state.organicIdle) : createOrganicIdle();
     this.iris = state.irisSettle ? structuredClone(state.irisSettle) : createIrisSettle();
     this.detail = state.detailState?.hem ? structuredClone(state.detailState) : createDetailState();
   }
