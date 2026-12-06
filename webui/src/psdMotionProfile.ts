@@ -16,6 +16,8 @@ export interface PsdMotionParameters {
   poseResponse: number;
   poseStrength: number;
   expressiveMotion: number;
+  foreheadShadow: number;
+  eyeDim: number;
   secondarySettling: number;
   weightShift: number;
   weightShiftFollow: number;
@@ -120,6 +122,8 @@ export const PSD_MOTION_PARAMETER_DEFINITIONS: readonly PsdMotionParameterDefini
     { key: 'poseResponse', label: '顔と体が動きに反応する速さ', group: 'style', min: 0, max: 1, step: .01 },
     { key: 'poseStrength', label: '顔と体を動かす大きさ', group: 'style', min: 0, max: 1.5, step: .01 },
     { key: 'expressiveMotion', label: '表情・会話に合わせた体の反応', group: 'style', min: 0, max: 1, step: .01 },
+    { key: 'foreheadShadow', label: '額の暗い影', group: 'style', min: 0, max: 1, step: .01 },
+    { key: 'eyeDim', label: '瞳の光を抑える', group: 'style', min: 0, max: 1, step: .01 },
     { key: 'secondarySettling', label: '髪や服の揺れが残る長さ', group: 'style', min: 0, max: 1, step: .01 },
     { key: 'weightShift', label: '左右に重心を移す（−で画面左、＋で画面右）', group: 'pose', min: -1, max: 1, step: 0.01 },
     { key: 'weightShiftFollow', label: '待機中やカメラ使用中に重心が移る強さ', group: 'pose', min: 0, max: 1, step: 0.01 },
@@ -422,6 +426,8 @@ export const DEFAULT_PSD_MOTION_PARAMETERS: Readonly<PsdMotionParameters> = {
   poseResponse: .5,
   poseStrength: 1,
   expressiveMotion: 0,
+  foreheadShadow: 0,
+  eyeDim: 0,
   secondarySettling: .5,
   weightShift: 0,
   weightShiftFollow: 0.5,
@@ -636,6 +642,7 @@ export function normalizePsdMotionProfile(value: unknown): PsdMotionProfile {
     ? source.runtimeKind : parameters.detailMotion > 0 || parameters.conversationMotion > 0 ? 'extended' : 'original';
   const authored = isRecord(source.parameters) ? source.parameters : {};
   parameters.expressiveMotion = runtimeKind === 'extended' ? normalizedNumber(authored.expressiveMotion, 1, 0, 1) : 0;
+  if (runtimeKind === 'original') parameters.foreheadShadow = parameters.eyeDim = 0;
   return {
     runtimeKind, parameters,
     automation: normalizePsdMotionAutomation(source.automation),

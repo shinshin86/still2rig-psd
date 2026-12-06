@@ -7,7 +7,8 @@ const entry = fileURLToPath(new URL('../webui/src/rig/expressionReaction.ts', im
 const [bundle] = await build({ configFile: false, logLevel: 'silent', build: {
   lib: { entry, formats: ['es'] }, write: false,
 } });
-const { createExpressionReaction, startExpressionReaction, advanceExpressionReaction } =
+const { createExpressionReaction, startExpressionReaction, advanceExpressionReaction,
+  createExpressionStance, setExpressionStance, advanceExpressionStance } =
   await import('data:text/javascript,' + encodeURIComponent(bundle.output.find(file => file.type === 'chunk').code));
 
 const neutral = { bodyLift: 0, angleX: 0, angleY: 0, angleZ: 0, body: 0, eyeX: 0, eyeY: 0, armLift: 0, blinkCue: 'none' };
@@ -87,4 +88,51 @@ test('expression envelopes agree at 30, 60 and 120 fps and restore through struc
   startExpressionReaction(state, 'neutral');
   advance(state, .04);
   assert.deepEqual(advance(structuredClone(state), .5), advance(state, .5));
+});
+
+test('expression stances share the reaction side, hold, and return to exact neutral', () => {
+  const reaction = createExpressionReaction(), stance = createExpressionStance();
+  const rest = advanceExpressionStance(stance, 0);
+  startExpressionReaction(reaction, 'joy');
+  setExpressionStance(stance, reaction.id, reaction.side);
+  assert.deepEqual(advanceExpressionStance(stance, 0), rest);
+  const half = advanceExpressionStance(stance, .175);
+  assert.ok(half.angleZ > 0 && half.angleZ < .075 && half.tempo > 1 && half.tempo < 1.14);
+  const joy = advanceExpressionStance(stance, 1.20);
+  assert.equal(joy.bodyLift, .7);
+  assert.equal(joy.angleZ, .075);
+  assert.equal(Math.sign(joy.angleZ), Math.sign(advanceExpressionReaction(reaction, .23).angleZ));
+  startExpressionReaction(reaction, 'shy');
+  setExpressionStance(stance, reaction.id, reaction.side);
+  assert.deepEqual(advanceExpressionStance(stance, 0), joy);
+  const shy = advanceExpressionStance(stance, .35);
+  assert.equal(shy.eyeX, -.10);
+  assert.equal(shy.angleZ, -.105);
+  setExpressionStance(stance, 'neutral', reaction.side);
+  assert.ok(advanceExpressionStance(stance, .15).bodyLift < 0);
+  assert.deepEqual(advanceExpressionStance(stance, .15), rest);
+});
+
+test('stance pose and rhythm agree at 30, 60 and 120 fps and restore mid-transition', () => {
+  function run(id, fps) {
+    const state = createExpressionStance();
+    setExpressionStance(state, id, 1);
+    const samples = [];
+    for (let i = 1; i <= fps; i++) {
+      const pose = advanceExpressionStance(state, 1 / fps);
+      if (i % (fps / 30) === 0) samples.push(pose);
+    }
+    return samples;
+  }
+  for (const [id, tempo] of [['angry', .85], ['unamused', .76], ['sad', .72], ['surprised', 1.08], ['wink', 1.14], ['flustered', 1.04]]) {
+    const reference = run(id, 30);
+    assert.equal(reference.at(-1).tempo, tempo);
+    for (const rate of [60, 120]) for (const [i, pose] of run(id, rate).entries()) {
+      for (const key of Object.keys(pose)) assert.ok(Math.abs(pose[key] - reference[i][key]) < 1e-10, key);
+    }
+  }
+  const state = createExpressionStance();
+  setExpressionStance(state, 'sad', -1);
+  advanceExpressionStance(state, .12);
+  assert.deepEqual(advanceExpressionStance(structuredClone(state), .1), advanceExpressionStance(state, .1));
 });

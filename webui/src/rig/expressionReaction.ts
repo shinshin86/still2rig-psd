@@ -92,3 +92,50 @@ export function advanceExpressionReaction(state: ExpressionReaction, dt: number)
   if (blinkCue === 'double') state.elapsed = Math.max(.40, state.elapsed);
   return { ...sample(state), blinkCue };
 }
+
+const neutralStance = { bodyLift: 0, angleZ: 0, angleY: 0, eyeX: 0, tempo: 1, swayScale: 1 };
+type Stance = typeof neutralStance;
+const stanceChannels = Object.keys(neutralStance) as (keyof Stance)[];
+const buoyant = { bodyLift: .7, angleZ: .075, angleY: -.03, tempo: 1.14, swayScale: 1.10 };
+const guarded = { bodyLift: -.5, angleY: -.045, angleZ: .105, eyeX: .10, tempo: 1.04, swayScale: .88 };
+const stances = {
+  neutral: neutralStance,
+  joy: buoyant, wink: buoyant,
+  angry: { bodyLift: -.8, angleY: -.085, tempo: .85, swayScale: .68 },
+  unamused: { bodyLift: -.4, angleY: -.045, angleZ: .06, tempo: .76, swayScale: .65 },
+  sad: { bodyLift: -1.1, angleY: -.105, angleZ: .085, tempo: .72, swayScale: .72 },
+  shy: guarded, flustered: guarded,
+  surprised: { bodyLift: .9, angleY: .055, tempo: 1.08, swayScale: .84 },
+} satisfies Record<ExpressionId, Partial<Stance>>;
+
+export function createExpressionStance() {
+  return { id: 'neutral' as ExpressionId, side: -1, from: neutralStance, to: neutralStance, elapsed: .30 };
+}
+
+export type ExpressionStance = ReturnType<typeof createExpressionStance>;
+
+function sampleStance(state: ExpressionStance) {
+  const duration = state.id === 'neutral' ? .30 : .35;
+  if (state.elapsed >= duration - 1e-9) return state.to;
+  const weight = rise(state.elapsed, duration);
+  const pose = { ...state.from };
+  for (const key of stanceChannels) pose[key] += (state.to[key] - pose[key]) * weight;
+  return pose;
+}
+
+export function setExpressionStance(state: ExpressionStance, id: ExpressionId, side: number) {
+  if (state.id === id && state.side === side) return;
+  const to = { ...neutralStance, ...stances[id] };
+  if (to.angleZ) to.angleZ *= side;
+  if (to.eyeX) to.eyeX *= side;
+  state.from = sampleStance(state);
+  state.to = to;
+  state.id = id;
+  state.side = side;
+  state.elapsed = 0;
+}
+
+export function advanceExpressionStance(state: ExpressionStance, dt: number) {
+  state.elapsed = Math.min(.35, state.elapsed + dt);
+  return sampleStance(state);
+}

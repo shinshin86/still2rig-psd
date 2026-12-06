@@ -5,6 +5,8 @@ import { measureBody, nearestMount, projectJoint, solveBodyPose, turnAllowance }
 import { advanceShoulders, shoulderWeights } from './shoulderTurn.mjs';
 import { ExtendedAvatarMotion } from './extendedAvatarMotion';
 import { breathingWave } from './conversationMotion';
+import { advanceCamera, computeCameraPreset, createCameraState, isCameraPreset, startCameraTransition,
+  type CameraPreset, type CameraState, type CameraView } from './cameraFraming';
 import { advanceHairFollower, createHairFollower, type HairFollower } from './hairFollowThrough';
 import { clampRegionImpulse, createRegionSurface, projectRegionSurface, moveRegions,
   type MoveRegionsOptions, type RegionBindings } from './regionMotion';
@@ -166,6 +168,7 @@ interface AnimationState extends Partial<ReturnType<ExtendedAvatarMotion['snapsh
   eyeDrawings?: Record<'L' | 'R', EyeDrawing>;
   mouthSelection?: MouthSelection;
   speechWidth?: number;
+  cameraState?: CameraState;
   actingBlink?: { pending: number; fast: boolean; readyAt: number };
   current: MotionParams; blinkT: number; nextBlink: number; nextRandom: number;
   randomTarget: { ax: number; ay: number; az: number; bd: number; ex: number; ey: number };
@@ -203,6 +206,9 @@ export interface Anime25RigAvatar {
   setMotionTuning: (value: Partial<Anime25MotionTuning>) => void;
   getMotionTuning: () => Anime25MotionTuning;
   setViewTransform: (offsetX: number, offsetY: number, scale: number) => void;
+  setCameraPreset: (preset: CameraPreset, durationSeconds?: number) => void;
+  setCameraView: (view: Partial<CameraView>, durationSeconds?: number) => void;
+  getViewTransform: () => CameraView;
   setDragMotion: (velocityX: number, velocityY: number, active: boolean) => void;
   resetDragMotion: () => void;
   getDragMotion: () => { x: number; y: number };
@@ -256,6 +262,32 @@ const VERTEX_SHADER =
 const FRAGMENT_SHADER =
   'precision mediump float; varying vec2 vUV; varying float vInk; varying float vShade; uniform sampler2D uTex; uniform float uCut; uniform float uAlpha; uniform vec4 uMouthShade; uniform vec2 uResolveTexel; uniform sampler2D uEyeMask; uniform float uUseEyeMask; uniform vec2 uEyeMaskTexel; uniform vec2 uMaskResolution; uniform vec4 uLashTrim;' +
   'void main(){ vec4 c=texture2D(uTex,vUV); if(uResolveTexel.x>0.0){c=vec4(0.0);for(int y=-1;y<=1;y++){for(int x=-1;x<=1;x++){c+=texture2D(uTex,vUV+vec2(float(x),float(y))*uResolveTexel);}}c/=9.0;} if(c.a*uAlpha*vInk<uCut) discard; float cavity=smoothstep(0.35,0.7,c.r/max(c.a,0.001)); float pale=smoothstep(0.68,0.75,min(c.r,min(c.g,c.b))/max(c.a,0.001)); c.rgb=mix(c.rgb,uMouthShade.rgb*(1.0-0.18*cavity)*c.a,uMouthShade.a*(1.0-pale)); if(uUseEyeMask>0.5){float coverage=0.0;for(int my=-1;my<=1;my++){for(int mx=-1;mx<=1;mx++){coverage+=texture2D(uEyeMask,gl_FragCoord.xy/uMaskResolution+vec2(float(mx),float(my))*uEyeMaskTexel).a;}}c*=coverage/9.0;} if(uLashTrim.x>0.0){float outer=(vUV.x-uLashTrim.y)/uLashTrim.z*uLashTrim.w;c*=1.0-smoothstep(0.45,0.75,outer)*uLashTrim.x*(1.0-smoothstep(0.0,1.0,vShade));}else{c.rgb*=1.0-vShade;} gl_FragColor=c*(uAlpha*vInk); }';
+
+// Extend only the extended shader. The original shader source stays identical.
+const MOOD_FRAGMENT_SHADER = FRAGMENT_SHADER.replace('void main(){', `
+  uniform vec4 uMoodEffect;
+  uniform vec2 uMoodFaceY;
+  vec4 applyMood(vec4 ink) {
+    if (uMoodEffect.y > 0.001) {
+      vec3 rgb = ink.rgb / max(ink.a, 0.001);
+      float luma = dot(rgb, vec3(0.299, 0.587, 0.114));
+      float specular = smoothstep(0.68, 0.92, luma);
+      vec3 subdued = mix(rgb, vec3(luma), 0.2 * uMoodEffect.y) * (1.0 - 0.28 * uMoodEffect.y);
+      ink.rgb = mix(subdued, vec3(0.16, 0.12, 0.20), specular * uMoodEffect.y * 0.78) * ink.a;
+    }
+    if (uMoodEffect.x > 0.001) {
+      float faceY = (uMoodEffect.z + vUV.y * uMoodEffect.w - uMoodFaceY.x) / uMoodFaceY.y;
+      float shade = 0.62 * uMoodEffect.x * (1.0 - smoothstep(0.36, 0.72, faceY));
+      // Do not brighten the dark ink along eyelashes and brows.
+      vec3 tint = min(ink.rgb, vec3(0.14, 0.11, 0.22) * ink.a);
+      ink.rgb = mix(ink.rgb, tint, shade);
+    }
+    return ink;
+  }
+  void main(){`).replace('gl_FragColor=c*(uAlpha*vInk);', 'gl_FragColor=applyMood(c)*(uAlpha*vInk);');
+
+const moodFaceLayers = new Set(['face', 'eyewhite', 'irides', 'eyelash', 'eyebrow',
+  'eye_close', 'eye_smile', 'blush', 'tears', 'sweat', ...drawnEyeDefinitions.map(def => def.part)]);
 
 function clamp(value: number, min: number, max: number): number {
   return value < min ? min : value > max ? max : value;
@@ -316,12 +348,12 @@ function compileShader(
   }
 }
 
-function createProgram(gl: WebGLRenderingContext): WebGLProgram {
+function createProgram(gl: WebGLRenderingContext, extended: boolean): WebGLProgram {
   const program = gl.createProgram();
   if (!program) throw new Error('Failed to create WebGL program.');
   try {
     compileShader(gl, program, gl.VERTEX_SHADER, VERTEX_SHADER);
-    compileShader(gl, program, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+    compileShader(gl, program, gl.FRAGMENT_SHADER, extended ? MOOD_FRAGMENT_SHADER : FRAGMENT_SHADER);
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       throw new Error(gl.getProgramInfoLog(program) || 'WebGL link error.');
@@ -753,7 +785,7 @@ function createRenderer(
   if (!context) throw new Error('WebGL is not available.');
   const gl: WebGLRenderingContext = context;
 
-  const program = createProgram(gl);
+  const program = createProgram(gl, motion !== null);
   gl.useProgram(program);
   const locPos = getAttribLocation(gl, program, 'aPos');
   const locUV = getAttribLocation(gl, program, 'aUV');
@@ -783,6 +815,10 @@ function createRenderer(
   const anchors = getAnchors(rig);
   const canvasWidth = rig.canvas.w;
   const canvasHeight = rig.canvas.h;
+  const locMood = motion ? getUniformLocation(gl, program, 'uMoodEffect') : null;
+  if (motion) {
+    gl.uniform2f(getUniformLocation(gl, program, 'uMoodFaceY'), anchors.face.y0, Math.max(1, anchors.face.y1 - anchors.face.y0));
+  }
   const faceScale = anchors.faceScale;
   const neckPivot = anchors.neckPivot;
   const bodyPivot = anchors.bodyPivot;
@@ -1018,6 +1054,22 @@ function createRenderer(
   let viewOffsetX = 0;
   let viewOffsetY = 0;
   let viewScale = 1;
+  let camera = motion ? createCameraState() : undefined;
+  function applyCamera({ offsetX, offsetY, scale }: CameraView) {
+    viewOffsetX = offsetX;
+    viewOffsetY = offsetY;
+    viewScale = scale;
+  }
+  function updateCamera(view: Partial<CameraView>, duration: number | undefined) {
+    if (!camera) return;
+    const { offsetX, offsetY, scale } = view;
+    startCameraTransition(camera, {
+      offsetX: Number.isFinite(offsetX) ? clamp(offsetX!, -canvasWidth * 2, canvasWidth * 2) : viewOffsetX,
+      offsetY: Number.isFinite(offsetY) ? clamp(offsetY!, -canvasHeight * 2, canvasHeight * 2) : viewOffsetY,
+      scale: Number.isFinite(scale) ? clamp(scale!, .5, 3) : viewScale,
+    }, duration);
+    applyCamera(camera.view);
+  }
   const dragInertia = { x: 0, y: 0, vx: 0, vy: 0, targetX: 0, targetY: 0, active: false };
   let averageFps = 0;
   let focusedLayer: string | null = null;
@@ -1734,7 +1786,7 @@ function createRenderer(
     const params = { ...current };
     if (motion) params.expressiveMotion = base.expressiveMotion;
     const acting = motion && reaction
-      ? motion.pose(params, profile.parameters, trackingInput, trackingWeight, voiceMouth, activeIntensity, reaction, dt) : undefined;
+      ? motion.pose(params, profile.parameters, trackingInput, trackingWeight, voiceMouth, activeIntensity, reaction, dt, idleIntensity, motionTuning) : undefined;
     actingLift = (acting?.lift ?? 0) * Math.min(1.5, params.poseStrength);
     phraseNod = acting?.nod ?? 0;
     if (canCue && actingBlink && acting?.endBlink && !actingBlink.pending && blinkT < 0) {
@@ -1972,6 +2024,7 @@ function createRenderer(
       advancePose(now - (steps - step) * dt * 1000, dt, profile, base);
     }
     const params = advancePose(now, dt, profile, base);
+    if (camera?.transition) applyCamera(advanceCamera(camera, elapsed));
 
     if (regionOptions) {
       regionOptions.idleActive = motionEnabled && profile.automation.idle;
@@ -1993,6 +2046,8 @@ function createRenderer(
     gl.uniform2f(locRes, canvasWidth, canvasHeight);
     gl.uniform2f(locViewOffset, viewOffsetX, viewOffsetY);
     gl.uniform1f(locViewScale, viewScale);
+    const moodActive = locMood && (params.foreheadShadow > .001 || params.eyeDim > .001);
+    if (locMood && !moodActive) gl.uniform4f(locMood, 0, 0, 0, 0);
     drawingLayers = [];
     for (const layer of layers) {
       const alpha = fadeAlpha(layer, params, hasEyeClose, hasEyeSmile, mouthFrame.drawing, hasEyeAngry, eyeDrawings, eyeFrames);
@@ -2023,6 +2078,10 @@ function createRenderer(
       const focusAlpha =
         focusedLayer && layer.bn !== focusedLayer ? 0.2 : 1;
       gl.uniform1f(locAlpha, alpha * focusAlpha);
+      if (moodActive) {
+        gl.uniform4f(locMood, moodFaceLayers.has(layer.bn) ? params.foreheadShadow : 0,
+          layer.bn === 'irides' ? params.eyeDim : 0, layer.y, layer.h);
+      }
       const mouthShade=layer.bn.startsWith('mouth_')&&layer.bn!=='mouth_close'&&layer.bn!=='mouth_frown'&&layer.bn!=='mouth_smile_close' ? 1-smooth((mouthFrame.progress-.05)/.28) : 0;
       gl.uniform4f(locMouthShade,mouthInk[0],mouthInk[1],mouthInk[2],mouthShade);
       const lashEye=layer.side==='L'?anchors.eyeL:layer.side==='R'?anchors.eyeR:null;
@@ -2189,10 +2248,21 @@ function createRenderer(
       return { ...motionTuning };
     },
     setViewTransform(offsetX: number, offsetY: number, scale: number) {
+      if (camera) {
+        updateCamera({ offsetX, offsetY, scale }, 0);
+        return;
+      }
       viewOffsetX = clamp(offsetX, -canvasWidth * 2, canvasWidth * 2);
       viewOffsetY = clamp(offsetY, -canvasHeight * 2, canvasHeight * 2);
       viewScale = clamp(scale, 0.5, 2);
     },
+    setCameraPreset(preset, duration) {
+      if (camera && isCameraPreset(preset)) updateCamera(computeCameraPreset(preset, { canvasWidth, canvasHeight, face: anchors.face }), duration);
+    },
+    setCameraView(view, duration = 0) {
+      updateCamera(view, duration);
+    },
+    getViewTransform() { return { offsetX: viewOffsetX, offsetY: viewOffsetY, scale: viewScale }; },
     setDragMotion(velocityX: number, velocityY: number, active: boolean) {
       dragInertia.active = active;
       dragInertia.targetX = active ? -clamp(velocityX, -1, 1) : 0;
@@ -2284,6 +2354,7 @@ function createRenderer(
     getAnimationState() {
       const regionStates = new Map(layers.filter(l => l.surface).map(l => [l.name, l.surface!.regions.map(b => structuredClone(b.state))]));
       return { ...motion?.snapshot(), regionStates,
+        ...(camera ? { cameraState: structuredClone(camera) } : {}),
         ...(actingBlink ? { actingBlink: { ...actingBlink } } : {}),
         ...(regionOptions ? { activeExpression: regionOptions.activeExpression } : {}),
         ...(regionImpulses?.size ? { regionImpulses: new Map(regionImpulses) } : {}),
@@ -2295,6 +2366,10 @@ function createRenderer(
     },
     setAnimationState(state) {
       motion?.restore(state);
+      if (camera && state.cameraState) {
+        camera = structuredClone(state.cameraState);
+        applyCamera(camera.view);
+      }
       Object.assign(shoulderState, state.shoulderState ?? { turn: 0, velocity: 0 });
       mounts.forEach((mount, i) => { mount.state = structuredClone(state.mountStates?.[i] ?? createDetailState()); });
       for (const layer of layers) {

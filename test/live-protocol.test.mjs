@@ -103,3 +103,20 @@ test('camera lean stays distinct from an explicit torso command in the stream', 
   sample.input.body = 0;
   assert.equal(parseLiveState(sample).input.body, 0);
 });
+
+test('the live relay validates camera framing and clamps mood and manual view settings', () => {
+  const older = parseLiveState(state());
+  assert.equal(older.cameraPreset, null);
+  assert.equal(older.cameraView, null);
+  for (const cameraPreset of ['full', 'bust', 'face', null]) {
+    assert.equal(parseLiveState({ ...state(), cameraPreset }).cameraPreset, cameraPreset);
+  }
+  for (const cameraPreset of ['close-up', {}, false]) assert.throws(() => parseLiveState({ ...state(), cameraPreset }));
+  assert.deepEqual(parseLiveState({ ...state(), cameraView: { x: 5, y: 1.2, scale: 4 } }).cameraView, { x: 2, y: 1.2, scale: 3 });
+  assert.throws(() => parseLiveState({ ...state(), cameraView: { x: NaN, y: 0, scale: 1 } }));
+  const adjusted = state();
+  adjusted.settings.parameters = { foreheadShadow: 1.6, eyeDim: -.6 };
+  assert.deepEqual(parseLiveState(adjusted).settings.parameters, { foreheadShadow: 1, eyeDim: 0 });
+  adjusted.settings.parameters.eyeDim = Infinity;
+  assert.throws(() => parseLiveState(adjusted));
+});

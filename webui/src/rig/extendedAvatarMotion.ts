@@ -3,7 +3,9 @@ import type { PsdMotionParameters } from '../psdMotionProfile';
 import type { TrackingInput } from '../tracking/pose.mjs';
 import { advanceConversation, createConversationState } from './conversationMotion';
 import { createDetailState, sampleDetailMotion, type DetailState } from './detailMotion';
-import { advanceExpressionReaction, createExpressionReaction, startExpressionReaction, type ExpressionReaction } from './expressionReaction';
+import { advanceExpressionReaction, advanceExpressionStance, createExpressionReaction, createExpressionStance,
+  setExpressionStance, startExpressionReaction, type ExpressionReaction, type ExpressionStance } from './expressionReaction';
+import { advanceIdleFluid, createIdleFluid } from './idleFluid';
 import { advanceIrisSettle, createIrisSettle, type IrisSettle } from './irisSettle';
 import { createLookTargetController, type LookTargetState } from './lookTarget.mjs';
 import { mouthRestWeight, type MouthContour } from './mouthExpression.mjs';
@@ -21,6 +23,8 @@ export class ExtendedAvatarMotion {
   private conversation = createConversationState();
   private voiceTail = 0;
   private reaction = createExpressionReaction();
+  private stance = createExpressionStance();
+  private fluid = createIdleFluid();
   private iris = createIrisSettle();
   irisFrame?: ReturnType<typeof advanceIrisSettle>;
   private detail = createDetailState();
@@ -80,12 +84,13 @@ export class ExtendedAvatarMotion {
   }
 
   pose(params: PsdMotionParameters, authored: PsdMotionParameters, tracking: Tracking, trackingWeight: number,
-    voice: number | null, intensity: number, reaction: Reaction, dt: number) {
+    voice: number | null, intensity: number, reaction: Reaction, dt: number, idleIntensity: number,
+    tuning: { idleHeadScale: number; idleScale: number }) {
     const strength = Math.min(1, intensity) * params.expressiveMotion;
     const looking = this.lookTarget.hasTarget();
-    const room = (key: 'angleX' | 'angleY' | 'angleZ' | 'body' | 'eyeX' | 'eyeY' | 'brow') => {
+    const room = (key: 'angleX' | 'angleY' | 'angleZ' | 'body' | 'eyeX' | 'eyeY' | 'brow', reserveManual = false) => {
       if (looking && (key === 'angleX' || key === 'angleY' || key === 'eyeX' || key === 'eyeY')) return 0;
-      if ((key === 'eyeX' || key === 'eyeY' || key === 'brow') && authored[key] !== 0) return 0;
+      if ((reserveManual || key === 'eyeX' || key === 'eyeY' || key === 'brow') && authored[key] !== 0) return 0;
       return (1 - Math.abs(authored[key])) * (tracking?.[key] === undefined ? 1 : 1 - trackingWeight);
     };
     const add = (key: Parameters<typeof room>[0], amount: number) => {
@@ -93,9 +98,18 @@ export class ExtendedAvatarMotion {
     };
     for (const key of ['angleX', 'angleY', 'angleZ', 'body', 'eyeX', 'eyeY'] as const) add(key, reaction[key]);
 
+    setExpressionStance(this.stance, strength > 0 ? this.reaction.id : 'neutral', this.reaction.side);
+    const stance = advanceExpressionStance(this.stance, dt);
+    const fluid = advanceIdleFluid(this.fluid, dt, idleIntensity, params.expressiveMotion,
+      1 + strength * (stance.tempo - 1), 1 + strength * (stance.swayScale - 1), tuning.idleHeadScale, tuning.idleScale);
+    for (const key of ['angleX', 'angleY', 'angleZ', 'body', 'eyeX', 'eyeY'] as const) {
+      const bias = key === 'angleY' || key === 'angleZ' || key === 'eyeX' ? stance[key] : 0;
+      params[key] = clamp(params[key] + (fluid[key] + bias * strength) * room(key, true));
+    }
     const liftRoom = Math.min(room('body'), (1 - Math.abs(authored.angleY)) *
       (tracking?.angleY === undefined ? 1 : 1 - trackingWeight));
-    const lift = reaction.bodyLift * liftRoom * strength;
+    const stanceLift = !authored.angleY && !authored.body ? stance.bodyLift : 0;
+    const lift = (reaction.bodyLift + stanceLift) * liftRoom * strength;
     const armLift = reaction.armLift * (1 - Math.abs(authored.armY)) * (1 - Math.min(1, Math.abs(authored.armPos))) *
       room('body') * strength;
     if (voice !== null) this.voiceTail = .7;
@@ -140,15 +154,19 @@ export class ExtendedAvatarMotion {
   snapshot() {
     return { conversationState: { ...this.conversation }, voiceTail: this.voiceTail,
       expressionReaction: structuredClone(this.reaction), irisSettle: structuredClone(this.iris), detailState: structuredClone(this.detail),
+      expressionStance: structuredClone(this.stance), idleFluid: { ...this.fluid },
       lookTargetState: this.lookTarget.snapshot() };
   }
 
   restore(state: { conversationState?: ConversationState; voiceTail?: number; expressionReaction?: ExpressionReaction;
+    expressionStance?: ExpressionStance; idleFluid?: ReturnType<typeof createIdleFluid>;
     irisSettle?: IrisSettle; detailState?: DetailState; lookTargetState?: LookTargetState }) {
     this.lookTarget.restore(state.lookTargetState);
     this.conversation = { ...createConversationState(), ...state.conversationState };
     this.voiceTail = state.voiceTail ?? 0;
     if (state.expressionReaction) this.reaction = structuredClone(state.expressionReaction);
+    this.stance = state.expressionStance ? structuredClone(state.expressionStance) : createExpressionStance();
+    this.fluid = state.idleFluid ? { ...state.idleFluid } : createIdleFluid();
     this.iris = state.irisSettle ? structuredClone(state.irisSettle) : createIrisSettle();
     this.detail = state.detailState?.hem ? structuredClone(state.detailState) : createDetailState();
   }
