@@ -50,7 +50,7 @@ export function advanceDampedOscillator(s: Follower, target: number, dt: number,
   s.position = target + next;
 }
 
-function swing(s: Follower, target: number, dt: number, reset: boolean, damping = 6, frequency = 12,
+function swing(s: Follower, target: number, dt: number, reset: boolean, damping: number, frequency: number,
   attachment = target) {
   if (reset) { s.position = target; s.velocity = 0; return 0; }
   advanceDampedOscillator(s, target, dt, damping, frequency);
@@ -69,7 +69,7 @@ export function sampleDetailMotion(state: DetailState, dt: number, head: number,
   return {
     cloth: drive * cloth,
     hem: drive * hem,
-    ornament: drive * swing(state.ornament, head, dt, reset, 6 / settling),
+    ornament: drive * swing(state.ornament, head, dt, reset, 5.4 / settling, 7.2),
     chest: drive * follow(state.chest, lift, 9 / settling, dt, reset),
   };
 }

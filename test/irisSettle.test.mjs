@@ -7,13 +7,50 @@ const entry = fileURLToPath(new URL('../webui/src/rig/irisSettle.ts', import.met
 const [bundle] = await build({ configFile: false, logLevel: 'silent', build: {
   lib: { entry, formats: ['es'] }, write: false,
 } });
-const { createIrisSettle, advanceIrisSettle, computeGazeLidBrowFollow } =
+const { createIrisSettle, advanceIrisSettle, computeGazeLidBrowFollow, sampleOrganicBlink } =
   await import('data:text/javascript,' + encodeURIComponent(bundle.output.find(file => file.type === 'chunk').code));
 
 const quiet = { scaleX: 0, scaleY: 0, offsetX: 0, offsetY: 0 };
 const still = { L: quiet, R: quiet };
 const step = (state, dt = 1 / 120, l = 1, r = 1, x = 0, y = 0, enabled = true) =>
   advanceIrisSettle(state, dt, l, r, x, y, enabled);
+
+test('the organic blink eases down to a brief shut hold and reopens fully by 255 ms', () => {
+  assert.deepEqual(sampleOrganicBlink(0), { eyeOpen: 1, done: false });
+  const closing = Array.from({ length: 66 }, (_, i) => sampleOrganicBlink(i / 1000).eyeOpen);
+  assert.ok(closing.slice(1).every((value, i) => value < closing[i]));
+  assert.ok(closing[30] > 1 - .030 / .065);
+  for (let ms = 65; ms <= 110; ms++) assert.equal(sampleOrganicBlink(ms / 1000).eyeOpen, 0);
+  const opening = Array.from({ length: 146 }, (_, i) => sampleOrganicBlink((110 + i) / 1000).eyeOpen);
+  assert.ok(opening.slice(1).every((value, i) => value > opening[i]));
+  assert.ok(opening[65] > .8);
+  assert.deepEqual(sampleOrganicBlink(.255), { eyeOpen: 1, done: true });
+});
+
+test('the outer lash relaxes after a staggered reopen at 30, 60 and 120 fps and restores mid-flex', () => {
+  function frames(fps) {
+    const dt = 1 / fps, state = createIrisSettle();
+    const sample = (openness, when = dt, target = state) => advanceIrisSettle(target, when, openness, openness, 0, 0, true, true);
+    assert.equal(sample(0).L.lashFlex, 0);
+    assert.equal(sample(1).L.lashFlex, 0);
+    const samples = [];
+    for (let i = 1; i <= 15 * fps / 30; i++) {
+      const frame = sample(1);
+      if (i === fps / 30) assert.deepEqual(sample(1, 0, structuredClone(state)), sample(1, 0));
+      if (i % (fps / 30) === 0) samples.push([frame.L.lashFlex, frame.R.lashFlex]);
+    }
+    return samples;
+  }
+  const reference = frames(30);
+  assert.ok(reference[0][0] > reference[0][1] && reference[0][0] > .85);
+  assert.ok(reference.some(([left]) => left < 0));
+  assert.ok(reference.flat().every(value => Math.abs(value) <= 1));
+  assert.equal(reference[6][0], 0);
+  assert.deepEqual(reference[7], [0, 0]);
+  for (const fps of [60, 120]) frames(fps).forEach(([left, right], i) => {
+    assert.ok(Math.abs(left - reference[i][0]) < 1e-12 && Math.abs(right - reference[i][1]) < 1e-12);
+  });
+});
 
 test('vertical gaze follows the open neutral eye with the proper lid and brow direction', () => {
   const guards = { eyeOpen: 1, activeDrawing: false, smileProgress: 0, blinking: false,

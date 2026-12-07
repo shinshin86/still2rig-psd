@@ -4,12 +4,13 @@ import type { LookTarget } from './lookTarget.mjs';
 import { measureBody, nearestMount, projectJoint, solveBodyPose, turnAllowance } from './bodyGeometry.mjs';
 import { advanceShoulders, shoulderWeights } from './shoulderTurn.mjs';
 import { ExtendedAvatarMotion } from './extendedAvatarMotion';
-import { breathingWave } from './conversationMotion';
+import { breathingWave, neutralSpeechArticulation } from './conversationMotion';
+import { warpFacialSphere } from './facePerspective';
 import { advanceCamera, computeCameraPreset, createCameraState, isCameraPreset, startCameraTransition,
   type CameraPreset, type CameraState, type CameraView } from './cameraFraming';
 import { advanceHairFollower, advanceTrailingHairFollower, createHairFollower, hairGravityPull,
   sampleHairSCurve, saturateHairTip, type HairFollower } from './hairFollowThrough';
-import { computeGazeLidBrowFollow } from './irisSettle';
+import { computeGazeLidBrowFollow, sampleOrganicBlink } from './irisSettle';
 import { clampRegionImpulse, createRegionSurface, projectRegionSurface, moveRegions,
   type MoveRegionsOptions, type RegionBindings } from './regionMotion';
 import { findHangingHeadwear, type Pendant } from './hangingHeadwear.mjs';
@@ -43,6 +44,8 @@ const POSE_DECAY_RATE = -60 * Math.log1p(-14 / 60);
 const SIMULATION_HZ = 120;
 const idleAxes = { angleX: 'ax', angleY: 'ay', angleZ: 'az', eyeX: 'ex', eyeY: 'ey' } as const;
 const idleKeys = Object.keys(idleAxes) as (keyof typeof idleAxes)[];
+const faceSphereLayers = new Set(['face', 'nose', 'facedetail', 'eyewear', 'eyewhite', 'irides', 'eyelash', 'eyebrow',
+  'eye_close', 'eye_smile', 'blush', 'tears', 'sweat', 'anger_mark']);
 
 interface Point {
   cx: number;
@@ -176,6 +179,7 @@ interface AnimationState extends Partial<ReturnType<ExtendedAvatarMotion['snapsh
   speechWidth?: number;
   cameraState?: CameraState;
   actingBlink?: { pending: number; fast: boolean; readyAt: number };
+  organicBlink?: boolean;
   current: MotionParams; blinkT: number; nextBlink: number; nextRandom: number;
   randomTarget: { ax: number; ay: number; az: number; bd: number; ex: number; ey: number };
   idle?: IdleChoreography;
@@ -1058,6 +1062,7 @@ function createRenderer(
   let hairLimitInput: HairMotionInput | null = null;
   let manualHairInput: HairMotionInput | null = null;
   let blinkT = -1;
+  let organicBlink = false;
   let nextBlink = last + 1800;
   const actingBlink = motion ? { pending: 0, fast: false, readyAt: 0 } : undefined;
   let actingLift = 0;
@@ -1079,6 +1084,7 @@ function createRenderer(
   let voiceMouth: number | null = null;
   let voiceForm: number | null = null;
   let speechWidth = 0;
+  let vowelArticulation = neutralSpeechArticulation;
   let viewOffsetX = 0;
   let viewOffsetY = 0;
   let viewScale = 1;
@@ -1161,6 +1167,14 @@ function createRenderer(
   }
 
   let phraseNod = 0;
+  const facePoint = [0, 0];
+  let sphereYaw = 0, spherePitch = 0, sphereStrength = 0;
+
+  function facialWarpStrength(layer: RenderLayer) {
+    if (!sphereStrength) return 0;
+    if (layer.bn === 'front hair') return .45 * sphereStrength;
+    return faceSphereLayers.has(layer.bn) || layer.bn.startsWith('eyes_') || layer.bn.startsWith('mouth_') ? sphereStrength : 0;
+  }
 
   function jointRelief(layer: RenderLayer) {
     if (layer.detailPart === 'earring') return 1;
@@ -1228,6 +1242,11 @@ function createRenderer(
     const lowerProgress = Math.max(expression.smileProgress, params.eyeNarrow * 0.8 * (1 - Math.min(1, wink / 0.9)));
     const winkClosure = wink > 0 ? Math.max(Math.min(1, wink / 0.9), 1 - (layer.side === 'L' ? params.eyeOpenL : params.eyeOpenR)) : 0;
     const eyeSide = layer.side === 'L' || layer.side === 'R' ? layer.side : undefined;
+    const neutralLash = livelyBlend && motionEnabled && eyeSide && eyeAnchor && layer.bn === 'eyelash' &&
+      layer.fade === 'eyeOpen' && eyeDrawings[eyeSide] === 'neutral' && !activeDrawing && !requestedWink &&
+      lowerProgress <= .05 && !params.upperLid && !params.eyeWide && !params.lidTilt;
+    const lashFlex = neutralLash ? (motion?.irisFrame?.[eyeSide]?.lashFlex ?? 0) *
+      (1.4 * faceScale * livelyBlend * params.expressiveMotion * params.detailMotion) : 0;
     const trackingOpen = eyeSide === 'L' ? trackingInput?.eyeOpenL : trackingInput?.eyeOpenR;
     const gazeFollow = livelyBlend && motionEnabled && eyeSide && eyeAnchor
       ? computeGazeLidBrowFollow(params.eyeY, livelyBlend * params.expressiveMotion * params.detailMotion * Math.min(1, intensity), {
@@ -1245,6 +1264,11 @@ function createRenderer(
       eyeWide: useGazeLid && gazeFollow.lidLift ? gazeFollow.lidLift : params.eyeWide,
       lidTilt: params.lidTilt, faceCenterX: anchors.face.cx };
     const mouthHalfWidth = (anchors.mouth.x1 - anchors.mouth.x0) / 2;
+    const vowelMix = layer.bn.startsWith('mouth_') && vowelArticulation.form ? smooth(mouthFrame.progress / .40) *
+      mouthFrame.weights.base * livelyBlend * params.expressiveMotion : 0;
+    const vowelWidth = 1 + (vowelArticulation.widthScale - 1) * vowelMix;
+    const vowelForm = vowelArticulation.form * vowelMix;
+    const sphere = facialWarpStrength(layer);
     const strandCount = layer.strands?.length || 0;
     const detail = motion ? params.detailMotion : 0;
     const secondary = layer.mount?.secondary ?? motion?.secondary;
@@ -1346,6 +1370,7 @@ function createRenderer(
         x=shaped.x; y=shaped.y; layer.inkVisibility[vertex]=shaped.visibility;
         const width = speechWidth * mouthFrame.progress;
         x = anchors.mouth.cx + (x - anchors.mouth.cx) * (1 - width * (width > 0 ? .32 : .16));
+        if (vowelWidth !== 1) x = anchors.mouth.cx + (x - anchors.mouth.cx) * vowelWidth;
         if (params.mouthScale !== 1) {
           x = anchors.mouth.cx + (x - anchors.mouth.cx) * params.mouthScale;
           y = anchors.mouth.cy + (y - anchors.mouth.cy) * params.mouthScale;
@@ -1401,6 +1426,15 @@ function createRenderer(
         }
       }
 
+      if (lashFlex && eyeAnchor) {
+        const eyeMiddle = (eyeAnchor.x0 + eyeAnchor.x1) * .5;
+        const outerSide = eyeMiddle < anchors.face.cx ? -1 : 1;
+        const outer = smooth(outerSide * (base[index] - eyeMiddle) / Math.max(1, (eyeAnchor.x1 - eyeAnchor.x0) * .5));
+        const top = upperLidY(eyeAnchor.upperLid, base[index], eyeAnchor.y0);
+        const upper = 1 - smooth((base[index + 1] - top) / Math.max(1, .32 * (eyeAnchor.y1 - eyeAnchor.y0)));
+        y -= lashFlex * outer * upper;
+      }
+
       if (layer.fade === 'eyeOpen' && eyeAnchor && (layer.bn==='eyewhite'||layer.bn==='irides')) {
         const lid=upperLidShape(x,eyeAnchor,lidParameters,lowerProgress);
         const edge=lid.target+lid.height*.07;
@@ -1442,7 +1476,8 @@ function createRenderer(
 
       if (layer.bn.startsWith('mouth_')) {
         const q = Math.abs(x - anchors.mouth.cx) / (mouthHalfWidth + 4);
-        const form = params.mouthForm * mouthFrame.weights.base;
+        const authoredForm = params.mouthForm * mouthFrame.weights.base;
+        const form = vowelForm ? authoredForm + vowelForm : authoredForm;
         const formAmplitude = 12 * faceScale + (form < 0 ? (anchors.mouth.closedHeight || 0) * 0.5 : 0);
         y -= form * formAmplitude * (q ** 1.5 - 0.35);
       }
@@ -1499,6 +1534,11 @@ function createRenderer(
       const headWeight = jointWeight(layer, y, detail);
       if (headWeight > 0) {
         y += phraseNod * (anchors.face.y1 - anchors.face.y0) * .023 * headWeight;
+        if (sphere) {
+          warpFacialSphere(facePoint, x, y, anchors.face, sphereYaw, spherePitch, sphere);
+          x = facePoint[0];
+          y = facePoint[1];
+        }
         if (bodyPose) {
           const surface = isHead || part === 'earring' || part === 'neck' ? 1 : 0;
           projectJoint(jointPoint, bodyPose, x, y, headWeight, (depth - 1) * relief, surface);
@@ -1704,7 +1744,13 @@ function createRenderer(
     if (!bodyPose) return;
     const head = layer.group === 'head' || layer.detailPart === 'earring';
     const weight = jointWeight(layer, y, params.detailMotion);
-    const animatedY = y + phraseNod * bodyPose.body.height * .023 * weight;
+    let animatedY = y + phraseNod * bodyPose.body.height * .023 * weight;
+    const sphere = facialWarpStrength(layer);
+    if (sphere) {
+      warpFacialSphere(facePoint, x, animatedY, anchors.face, sphereYaw, spherePitch, sphere);
+      x = facePoint[0];
+      animatedY = facePoint[1];
+    }
     projectJoint(mountPoint, bodyPose, x, animatedY, weight, (jointDepth(layer) - 1) * jointRelief(layer), Number(head));
     mountPoint[0] += shoulderState.turn * shoulderX;
     mountPoint[1] += shoulderState.turn * shoulderY;
@@ -1810,6 +1856,7 @@ function createRenderer(
         actingBlink.fast = actingBlink.pending > 0 && now >= actingBlink.readyAt;
         if (actingBlink.fast) {
           blinkT = 0;
+          organicBlink = false;
           actingBlink.pending--;
           nextBlink = Math.max(nextBlink, now + 650);
         }
@@ -1822,16 +1869,24 @@ function createRenderer(
       now > nextBlink
     ) {
       blinkT = 0;
+      // Keep the chosen curve through the reopening if presets change mid-blink.
+      organicBlink = livelyBlend > 0;
       nextBlink = now + 1600 + Math.random() * 3800;
       if (Math.random() < 0.18) nextBlink = now + 280;
     }
     if (motionEnabled && profile.automation.blink && blinkT >= 0) {
       blinkT += actingBlink?.fast ? dt * 3.5 : dt;
       let value = 1;
-      if (blinkT < 0.08) value = 1 - blinkT / 0.08;
+      let done = false;
+      if (organicBlink) {
+        const sampled = sampleOrganicBlink(blinkT);
+        value = sampled.eyeOpen;
+        done = sampled.done;
+      } else if (blinkT < 0.08) value = 1 - blinkT / 0.08;
       else if (blinkT < 0.42) value = 0;
       else if (blinkT < 0.58) value = (blinkT - 0.42) / 0.16;
-      else {
+      else done = true;
+      if (done) {
         blinkT = -1;
         if (actingBlink?.pending) actingBlink.readyAt = now + 85;
       }
@@ -1906,7 +1961,7 @@ function createRenderer(
       actingBlink.readyAt = now;
     }
     if (motionEnabled) motion?.lookTarget.apply(params, profile.parameters, trackingInput, trackingWeight, dt, response);
-    motion?.updateIris(params, dt, activeIntensity > 0 && params.expressiveMotion * base.detailMotion > 0);
+    motion?.updateIris(params, dt, activeIntensity > 0 && params.expressiveMotion * base.detailMotion > 0, lively > 0);
     for (const side of ['L', 'R'] as const) {
       const smile = hasEyeSmile[side] ? Math.max(smileForSide(params, side), side === 'L' ? params.eyeWinkL : params.eyeWinkR) : 0;
       eyeDrawings[side] = eyeSlots[side].resolveFrame({...drawnShape(params,side),smile,
@@ -1926,6 +1981,9 @@ function createRenderer(
     const cameraForm = usesPair ? (trackingInput?.mouthForm ?? 0) * trackingWeight : 0;
     const targetWidth = motion ? voiceForm ?? cameraForm : 0;
     speechWidth += (targetWidth - speechWidth) * -Math.expm1(-dt / .035);
+    const freeSpeechForm = lively && activeIntensity > 0 && params.expressiveMotion > 0 && voiceForm === null &&
+      base.mouthForm === 0 && !(trackingWeight > 0 && trackingInput?.mouthForm !== undefined);
+    vowelArticulation = motion?.articulateSpeech(dt, freeSpeechForm ? voiceMouth : null) ?? neutralSpeechArticulation;
     const dragPhysics = clamp(
       Math.hypot(dragInertia.x, dragInertia.y) * 1.05 * motionTuning.dragScale,
       0,
@@ -1997,6 +2055,12 @@ function createRenderer(
     }
     const settling = motion ? 2 ** ((params.secondarySettling - .5) * 1.7) : 1;
     const hairAfter = motion ? clamp(params.hairAfterMotion + .8 * (params.secondarySettling - .5), 0, 1) : .5;
+    sphereStrength = lively * params.expressiveMotion * params.detailMotion;
+    if (sphereStrength) {
+      const allowance = bodyGeometry ? turnAllowance(bodyGeometry, params.angleX, params.angleY) : 1;
+      sphereYaw = params.angleX * allowance;
+      spherePitch = params.angleY * allowance;
+    }
     if (bodyGeometry) {
       bodyPose = solveBodyPose(bodyGeometry, params.angleX, params.angleY, params.angleZ, lively);
       if (shoulderSupport) {
@@ -2028,7 +2092,7 @@ function createRenderer(
         const width = bodyGeometry!.width;
         const dx = (mountPoint[0] - x) / width, dy = (mountPoint[1] - mount.y) / width;
         const drive = params.detailMotion > 0 ? effectivePhysics : 0;
-        mount.secondary = sampleDetailMotion(mount.state, dt, dx / .12, dx / .055, -dy / .06,
+        mount.secondary = sampleDetailMotion(mount.state, dt, dx / .18, dx / .055, -dy / .06,
           drive, breeze, params.detailClothLag, settling);
         if (!movingChest) mount.secondary.chest = 0;
         if (pendant) {
@@ -2497,7 +2561,7 @@ function createRenderer(
       const regionStates = new Map(layers.filter(l => l.surface).map(l => [l.name, l.surface!.regions.map(b => structuredClone(b.state))]));
       return { ...motion?.snapshot(), regionStates,
         ...(camera ? { cameraState: structuredClone(camera) } : {}),
-        ...(actingBlink ? { actingBlink: { ...actingBlink } } : {}),
+        ...(actingBlink ? { actingBlink: { ...actingBlink }, organicBlink } : {}),
         ...(regionOptions ? { activeExpression: regionOptions.activeExpression } : {}),
         ...(regionImpulses?.size ? { regionImpulses: new Map(regionImpulses) } : {}),
         shoulderState: { ...shoulderState }, mountStates: mounts.map(mount => structuredClone(mount.state)), speechWidth, current: { ...current }, breezePhase, blinkT, nextBlink, nextRandom, mouthSelection:mouthController.getState(), eyeDrawings: { ...eyeDrawings },
@@ -2531,6 +2595,7 @@ function createRenderer(
       Object.assign(current, state.current); Object.assign(randomTarget, state.randomTarget); Object.assign(bounce, state.bounce);
       if (state.idle) idle = structuredClone(state.idle);
       if (actingBlink) Object.assign(actingBlink, state.actingBlink ?? { pending: 0, fast: false, readyAt: 0 });
+      organicBlink = Boolean(motion && state.organicBlink);
       for (const layer of layers) if (layer.arm) Object.assign(layer.arm.spring, state.armSprings?.get(layer.name) ?? { angle: 0, velocity: 0 });
       Object.assign(armPose, state.armPose ?? { front: false, leaving: false, started: 0 });
       for (const layer of layers) if (layer.arm) layer.arm.visible = hasFrontArms ? layer.arm.front === armPose.front : !layer.arm.front;
