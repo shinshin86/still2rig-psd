@@ -41,7 +41,7 @@ import {
 // Match the authored pose response of the original 60 Hz preview.
 const POSE_DECAY_RATE = -60 * Math.log1p(-14 / 60);
 const SIMULATION_HZ = 120;
-const idleAxes = { angleX: 'ax', angleY: 'ay', angleZ: 'az', body: 'bd', eyeX: 'ex', eyeY: 'ey' } as const;
+const idleAxes = { angleX: 'ax', angleY: 'ay', angleZ: 'az', eyeX: 'ex', eyeY: 'ey' } as const;
 const idleKeys = Object.keys(idleAxes) as (keyof typeof idleAxes)[];
 
 interface Point {
@@ -898,6 +898,9 @@ function createRenderer(
   // With neither joint covered by paint, even a small change of pivot can
   // expose the background. Keep the existing pose and followers for this rig.
   const bodyGeometry = measuredBody?.jaw || measuredBody?.collar ? measuredBody : null;
+  const idleCollarY = bodyGeometry?.collar?.y ?? anchors.neckBottom;
+  const idleCollarReach = Math.max(1, (anchors.face.y1 - anchors.face.y0) * .65);
+  let groundedIdle = false;
   let bodyPose = bodyGeometry ? solveBodyPose(bodyGeometry, 0, 0, 0) : null;
   const jointPoint = new Float32Array(2);
   const weightSupport = motion ? locateWeightShift(layers, anchors, canvasWidth, canvasHeight) : null;
@@ -1186,8 +1189,11 @@ function createRenderer(
       return .55 * smooth((anchors.neckBottom - y) / Math.max(1, anchors.neckBottom - anchors.neckTop));
     }
     if (layer.detailPart === 'earring') return weight + (1 - weight) * detail;
-    if (layer.detailPart === 'tie' || layer.bn === 'sleeve' || layer.bn === 'skirt') return weight + (.16 - weight) * detail;
-    return weight;
+    const garment = layer.detailPart === 'tie' || layer.bn === 'sleeve' || layer.bn === 'skirt';
+    const follow = garment ? weight + (.16 - weight) * detail : weight;
+    // The collar shares the head pivot, but this influence ends above the
+    // waist. Whole-body lean still comes from the body and weight controls.
+    return groundedIdle && layer.group === 'body' ? follow * (1 - smooth((y - idleCollarY) / idleCollarReach)) : follow;
   }
 
   function deform(layer: RenderLayer, params: MotionParams, elapsed: number) {
@@ -1712,6 +1718,7 @@ function createRenderer(
   let regionPhysics = 0;
   function advancePose(now: number, dt: number, profile: PsdMotionProfile, base: PsdMotionParameters) {
     const time = now / 1000;
+    groundedIdle = motion !== null && profile.automation.idle;
     Object.assign(target, base, { breath: 0, breathHead: 0 });
     const activeIntensity = motionEnabled ? intensity : 0;
     const reaction = motion?.advanceReaction(dt);
@@ -1737,10 +1744,10 @@ function createRenderer(
       sway * idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.08 * Math.sin(time * 0.31 + 1.7);
     target.angleZ +=
       sway * idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.07 * Math.sin(time * 0.23 + 0.5);
-    // In the extended pose the torso leans toward the side taking the weight.
-    const idleBody = sway * idleIntensity * motionTuning.idleScale *
-      (motion ? Math.sin(time * .64) : Math.sin(time * .19 + 2.1));
-    target.body += idleBody * (motion ? .55 : IDLE_SWAY_SCALE * .1);
+    if (!motion) {
+      const idleBody = sway * idleIntensity * motionTuning.idleScale * Math.sin(time * .19 + 2.1);
+      target.body += idleBody * (IDLE_SWAY_SCALE * .1);
+    }
 
     motion?.gaze(target, profile.parameters, trackingInput, idleIntensity * motionTuning.idleHeadScale, time);
     if (actingIntensity > 0) {
@@ -1768,21 +1775,19 @@ function createRenderer(
       -1,
       1,
     );
-    target.body = clamp(target.body + randomTarget.bd * actingIntensity, -1, 1);
+    if (!motion) target.body = clamp(target.body + randomTarget.bd * actingIntensity, -1, 1);
     target.eyeX = clamp(target.eyeX + randomTarget.ex * actingIntensity, -1, 1);
     target.eyeY = clamp(target.eyeY + randomTarget.ey * actingIntensity, -1, 1);
 
     const organicBlend = smooth(livelyBlend);
     const organic = organicBlend && actingIntensity ? motion?.advanceOrganicIdle(dt) : undefined;
     const mood = Math.max(base.foreheadShadow, base.eyeDim);
-    const organicBodyScale = actingIntensity * motionTuning.idleScale * (1 - .72 * mood);
     if (organic && motion) {
       const looking = motion.lookTarget.hasTarget();
       for (const key of idleKeys) {
         const eye = key === 'eyeX' || key === 'eyeY';
         const reserved = base[key] !== 0 || (looking && (eye || key === 'angleX' || key === 'angleY'));
-        const scale = key === 'body' ? organicBodyScale
-          : actingIntensity * motionTuning.idleHeadScale * (1 - (eye ? .93 : .82) * mood);
+        const scale = actingIntensity * motionTuning.idleHeadScale * (1 - (eye ? .93 : .82) * mood);
         // Camera input is composed below and attenuates both idle sources.
         target[key] = reserved ? base[key] : clamp(target[key] +
           (base[key] + organic[idleAxes[key]] * scale - target[key]) * organicBlend, -1, 1);
@@ -1849,12 +1854,7 @@ function createRenderer(
     }
     if (voiceMouth !== null) target.mouthOpen = Math.max(target.mouthOpen, voiceMouth);
     if (!weightSupport) target.weightShift = 0;
-    else if (motionEnabled && motion) {
-      let idleShift = idleBody;
-      if (organic) idleShift = base.weightShift || base.body ? 0
-        : idleBody + (organic.bd * organicBodyScale - idleBody) * organicBlend;
-      motion.balance(target, trackingInput, trackingWeight, idleShift);
-    }
+    else if (motionEnabled) motion?.balance(target, trackingInput, trackingWeight);
     const trackingLipWidth = motion?.lipWidth(target, profile.parameters, trackingInput, trackingWeight, mouthContours) ?? false;
     const response = motion ? 2 ** (2 * base.poseResponse - 1) : 1;
     const idleEase = profile.automation.idle ? 1 - .25 * livelyBlend : 1;
@@ -1894,7 +1894,7 @@ function createRenderer(
     const lively = motion ? clamp((params.poseStrength - 1) / .5, 0, 1) : 0;
     livelyBlend = lively;
     headRollGain = .07 + .075 * lively;
-    torsoRollGain = .028 + .040 * lively;
+    torsoRollGain = .028 + .014 * lively;
     hairReach = 1 + .55 * lively * clamp(motionTuning.hairAmplitudeScale / 1.25, 0, 1.3);
     const liftTravel = 1 + .35 * lively;
     const acting = motion && reaction
@@ -1944,12 +1944,13 @@ function createRenderer(
     const breath = motion ? breathingWave(time, params.expressiveMotion) : 0.5 + 0.5 * Math.sin(breathPhase);
     const breathHead = motion ? breathingWave(time, params.expressiveMotion, -.6) : 0.5 + 0.5 * Math.sin(breathPhase - 0.6);
     const breathScale = idleIntensity * motionTuning.breathScale * liftTravel;
-    params.breath = breathScale * breath - dragInertia.y * 0.22 * motionTuning.dragScale;
+    const idleBodyScale = motion ? motionTuning.idleScale : 1;
+    params.breath = breathScale * breath * idleBodyScale - dragInertia.y * 0.22 * motionTuning.dragScale;
     params.breathHead = breathScale * breathHead - dragInertia.y * 0.14 * motionTuning.dragScale;
     // Idle gestures and the slider lift the hands; each breath adds a trace.
-    let idleArm = idleValues.arm * actingIntensity;
+    let idleArm = idleValues.arm * actingIntensity * idleBodyScale;
     if (organic) idleArm = base.armY || base.armPos || base.armFront ? 0
-      : idleArm + (organic.arm * organicBodyScale - idleArm) * organicBlend;
+      : idleArm + (organic.arm * actingIntensity * idleBodyScale * (1 - .72 * mood) - idleArm) * organicBlend;
     armRaise = idleArm + idleIntensity * params.breath * .6 + (acting?.armLift ?? 0);
     // Gravity keeps a hanging arm closer to vertical while the torso leans,
     // and the spring makes it lag, overshoot a little and settle.

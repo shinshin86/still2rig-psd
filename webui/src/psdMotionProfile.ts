@@ -126,7 +126,7 @@ export const PSD_MOTION_PARAMETER_DEFINITIONS: readonly PsdMotionParameterDefini
     { key: 'eyeDim', label: '瞳の光を抑える', group: 'style', min: 0, max: 1, step: .01 },
     { key: 'secondarySettling', label: '髪や服の揺れが残る長さ', group: 'style', min: 0, max: 1, step: .01 },
     { key: 'weightShift', label: '左右に重心を移す（−で画面左、＋で画面右）', group: 'pose', min: -1, max: 1, step: 0.01 },
-    { key: 'weightShiftFollow', label: '待機中やカメラ使用中に重心が移る強さ', group: 'pose', min: 0, max: 1, step: 0.01 },
+    { key: 'weightShiftFollow', label: 'カメラの傾きに合わせて重心が移る強さ', group: 'pose', min: 0, max: 1, step: 0.01 },
     { key: 'conversationMotion', label: '会話に合わせた仕草', group: 'detail', min: 0, max: 1, step: 1, hidden: true },
     { key: 'detailMotion', label: '細かな動き', group: 'detail', min: 0, max: 1, step: 1, hidden: true },
     { key: 'detailSkirt', label: 'スカート・下の服の揺れ', group: 'detail', min: 0, max: 1, step: 0.01 },

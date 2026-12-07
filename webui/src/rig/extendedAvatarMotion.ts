@@ -61,13 +61,10 @@ export class ExtendedAvatarMotion {
     this.organic = createOrganicIdle();
   }
 
-  balance(target: PsdMotionParameters, tracking: Tracking, trackingWeight: number, idleBody: number) {
+  balance(target: PsdMotionParameters, tracking: Tracking, trackingWeight: number) {
     const follow = target.detailMotion * target.weightShiftFollow;
-    if (!follow) return;
-    // A camera body estimate replaces the idle rhythm as tracking gains confidence.
-    const confidence = tracking?.body === undefined ? 0 : trackingWeight;
-    const idleShift = idleBody * .85;
-    const shift = idleShift * (1 - confidence) + (tracking?.body ?? 0) * confidence;
+    if (!follow || !trackingWeight || tracking?.body === undefined) return;
+    const shift = tracking.body * trackingWeight;
     target.weightShift = clamp(target.weightShift + shift * follow * (1 - Math.abs(target.weightShift)));
   }
 
@@ -113,7 +110,7 @@ export class ExtendedAvatarMotion {
     const moodDepth = Math.max(0, clamp(Math.max(params.foreheadShadow, params.eyeDim)));
     const fluid = advanceIdleFluid(this.fluid, dt, idleIntensity, params.expressiveMotion,
       1 + strength * (stance.tempo - 1), 1 + strength * (stance.swayScale - 1), tuning.idleHeadScale, tuning.idleScale, lively, moodDepth);
-    for (const key of ['angleX', 'angleY', 'angleZ', 'body', 'eyeX', 'eyeY'] as const) {
+    for (const key of ['angleX', 'angleY', 'angleZ', 'eyeX', 'eyeY'] as const) {
       const bias = key === 'angleY' || key === 'angleZ' || key === 'eyeX' ? stance[key] : 0;
       params[key] = clamp(params[key] + (fluid[key] + bias * strength) * room(key, true));
     }
@@ -133,7 +130,8 @@ export class ExtendedAvatarMotion {
     const speech = Math.max(voice ?? 0, params.conversationMotion ? (tracking?.mouthOpen ?? 0) * trackingWeight : 0);
     const response = advanceConversation(this.conversation, dt, direction, speech);
     add('angleZ', response.glance * .93 + response.tilt);
-    add('body', response.shoulders * .95);
+    // The shoulders can accent a spoken phrase without following every idle glance.
+    add('body', response.shoulders * .18 * Math.min(1, response.nod));
     add('eyeX', response.gazeX);
     add('eyeY', response.gazeY);
     if (response.brow && this.reaction.id === 'neutral' &&
