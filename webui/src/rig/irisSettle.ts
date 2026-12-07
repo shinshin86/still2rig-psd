@@ -2,7 +2,17 @@ const duration = .45;
 const lag = .055;
 const cap = 1.8;
 const quiet = { scaleX: 0, scaleY: 0, offsetX: 0, offsetY: 0 };
+const quietLash = { ...quiet, lashFlex: 0 };
 const noGazeFollow = { upperLid: 0, lidLift: 0, brow: 0 };
+
+export function sampleOrganicBlink(elapsed: number) {
+  if (elapsed < .065) return { eyeOpen: 1 - (Math.max(0, elapsed) / .065) ** 2, done: false };
+  if (elapsed < .110) return { eyeOpen: 0, done: false };
+  if (elapsed < .255) return { eyeOpen: 1 - (1 - (elapsed - .110) / .145) ** 3, done: false };
+  return { eyeOpen: 1, done: true };
+}
+
+type IrisFrame = typeof quiet & { lashFlex?: number };
 
 interface GazeFollowGuards {
   eyeOpen: number;
@@ -46,7 +56,7 @@ function follow(offset: number, travel: number, dt: number) {
 }
 
 export function advanceIrisSettle(state: IrisSettle, dt: number, openL: number, openR: number,
-  gazeX: number, gazeY: number, enabled: boolean) {
+  gazeX: number, gazeY: number, enabled: boolean, flexLash = false) {
   // The follower converts normalized gaze travel to face-relative pixels.
   const dx = state.ready ? gazeX - state.lastX : 0, dy = state.ready ? gazeY - state.lastY : 0;
   if (dt > 0 || !state.ready || !enabled) {
@@ -54,12 +64,12 @@ export function advanceIrisSettle(state: IrisSettle, dt: number, openL: number, 
     state.lastY = gazeY;
   }
   state.ready = enabled;
-  function advanceEye(eye: IrisSettle['L'], openness: number, delay: number) {
+  function advanceEye(eye: IrisSettle['L'], openness: number, delay: number): IrisFrame {
     if (!enabled) {
       eye.armed = false;
       eye.age = null;
       eye.offsetX = eye.offsetY = 0;
-      return quiet;
+      return flexLash ? quietLash : quiet;
     }
     if (dt > 0) {
       if (openness < .35) {
@@ -78,10 +88,13 @@ export function advanceIrisSettle(state: IrisSettle, dt: number, openL: number, 
         eye.offsetY = follow(eye.offsetY, dy, dt);
       }
     }
-    if (openness < .9) return quiet;
+    if (openness < .9) return flexLash ? quietLash : quiet;
     const t = eye.age;
     const pulse = t === null || t <= 0 ? 0 : Math.sin(t * 26) * Math.exp(-6.5 * t) * Math.min(1, (duration - t) / .08);
-    return { scaleX: pulse ? -.025 * pulse : 0, scaleY: .045 * pulse, offsetX: eye.offsetX, offsetY: eye.offsetY };
+    const frame: IrisFrame = { scaleX: pulse ? -.025 * pulse : 0, scaleY: .045 * pulse, offsetX: eye.offsetX, offsetY: eye.offsetY };
+    if (flexLash) frame.lashFlex = t === null || t <= 0 || t >= .22 - 1e-8 ? 0
+      : 1.9 * Math.sin(t * 30) * Math.exp(-15 * t) * Math.min(1, (.22 - t) / .04);
+    return frame;
   }
   return { L: advanceEye(state.L, openL, 0), R: advanceEye(state.R, openR, .022) };
 }

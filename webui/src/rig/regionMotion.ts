@@ -86,6 +86,7 @@ type PanelMotion = {
   bounce: { position: number; velocity: number };
   lastY: number;
   lastVelocity: number;
+  lastAcceleration?: number;
   twitch?: { seed: number; remaining: number; pulses: number };
 };
 type PanelState = { spring: ReturnType<typeof createDetailState>; lastDrive: number; motion?: PanelMotion };
@@ -110,10 +111,11 @@ function bindRegions(regions: Panel[], base: Float32Array, nx: number, ny: numbe
     // Express gravity on the canvas scale so the same crease behaves alike
     // on a cropped skirt layer and on a full-length garment.
     let rate = width ? Math.max(.45, Math.min(1.8, Math.sqrt(.075 * canvasHeight * stiffness / length)))
-      : region.material === 'chain' ? .81 : region.material === 'hem' ? .63 : .72;
+      : region.material === 'chain' ? .81 : region.material === 'hem' ? .63 : region.material === 'ribbon' ? .62 : .72;
     if (region.bow) {
-      const returnRate = region.bow.kind === 'loop' ? .12 : .038;
-      rate = Math.max(.45, Math.min(1.8, Math.sqrt(returnRate * canvasHeight / length)));
+      const loop = region.bow.kind === 'loop';
+      const returnRate = loop ? .072 : .030;
+      rate = Math.max(.45, Math.min(loop ? 1.05 : .95, Math.sqrt(returnRate * canvasHeight / length)));
     }
     const xs = region.outline.map(p => p[0]), ys = region.outline.map(p => p[1]);
     const bounds = { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
@@ -330,10 +332,11 @@ function advancePanelMotion(b: RegionBindings[number], rootY: number, elapsed: n
   rate: number, settling: number, options?: MoveRegionsOptions) {
   const { region } = b;
   const motion = b.state.motion ??= {
-    angle: { position: 0, velocity: 0 }, bounce: { position: 0, velocity: 0 }, lastY: rootY, lastVelocity: 0,
+    angle: { position: 0, velocity: 0 }, bounce: { position: 0, velocity: 0 }, lastY: rootY, lastVelocity: 0, lastAcceleration: 0,
   };
   if (!enabled) {
     motion.angle.position = motion.angle.velocity = motion.bounce.position = motion.bounce.velocity = motion.lastVelocity = 0;
+    motion.lastAcceleration = 0;
     motion.lastY = rootY;
     return motion;
   }
@@ -375,11 +378,22 @@ function advancePanelMotion(b: RegionBindings[number], rootY: number, elapsed: n
     const travel = (rootY - motion.lastY) / b.length;
     if (Math.abs(travel) > 2) {
       motion.bounce.position = motion.bounce.velocity = motion.lastVelocity = 0;
+      motion.lastAcceleration = 0;
     } else {
-      const velocity = Math.max(-8, Math.min(8, travel / elapsed));
-      const acceleration = Math.max(-80, Math.min(80, (velocity - motion.lastVelocity) / elapsed));
-      advanceDampedOscillator(motion.bounce, -.025 * acceleration, elapsed, 5 * rate / settling, 13 * rate);
-      motion.lastVelocity = velocity;
+      const rawVelocity = Math.max(-8, Math.min(8, travel / elapsed));
+      const velocityTime = .045, accelerationTime = .06;
+      const velocityChange = rawVelocity - motion.lastVelocity;
+      const previousAcceleration = motion.lastAcceleration ?? 0;
+      const accelerationDecay = Math.exp(-elapsed / accelerationTime);
+      // Integrate the acceleration filter against the decaying derivative of
+      // the velocity filter, treating the measured velocity as constant here.
+      const blend = accelerationDecay * -Math.expm1(-elapsed * (1 / velocityTime - 1 / accelerationTime));
+      motion.lastVelocity += velocityChange * -Math.expm1(-elapsed / velocityTime);
+      motion.lastAcceleration = previousAcceleration * accelerationDecay +
+        velocityChange * blend / (accelerationTime - velocityTime);
+      const acceleration = Math.max(-80, Math.min(80, (previousAcceleration + motion.lastAcceleration) * .5));
+      const bounceRate = Math.min(1.15, rate);
+      advanceDampedOscillator(motion.bounce, -.025 * acceleration, elapsed, 6.2 * bounceRate / settling, 8.2 * bounceRate);
     }
     motion.lastY = rootY;
   }
@@ -407,7 +421,10 @@ function movePanel(b: RegionBindings[number], reference: Float32Array, base: Flo
   const actingLift = options?.actingLift ?? 0;
   const secondary = b.extended || actingLift || state.motion
     ? advancePanelMotion(b, b.extended ? frame?.y ?? rootY : actingLift, elapsed, strength > 0, rate, settling, options) : undefined;
-  const bounce = Math.tanh((secondary?.bounce.position ?? 0) * gain * (region.physics?.bounce ?? 1) * strength);
+  // Preserve the readable squash of tufts and bob of rigid pins after
+  // damping their rebounds. Flexible ribbons and chains keep the softer travel.
+  const reboundTravel = tuft || rigid ? 2.15 : 1;
+  const bounce = Math.tanh((secondary?.bounce.position ?? 0) * gain * (region.physics?.bounce ?? 1) * strength * reboundTravel);
   const expressiveAngle = Math.max(-.9, Math.min(.9, secondary?.angle.position ?? 0));
   // A skirt turns with the hips even when its central pin barely translates.
   // Feed that turn to the follower so a held pose can still settle.

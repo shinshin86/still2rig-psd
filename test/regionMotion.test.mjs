@@ -260,6 +260,79 @@ test('vertical motion stretches a tuft along its axis, narrows it across the axi
   bounceAt(60, 0).flat().forEach(size => near(size, 20));
 });
 
+test('filtered ribbon bounce follows a smooth lift under irregular frame intervals', () => {
+  const ribbon = { ...fineRegion, id: 'ribbon', material: 'ribbon' };
+  function bounce(intervals) {
+    const mesh = createFineSurface(ribbon);
+    const binding = mesh.regions[0];
+    frame(mesh, 1 / 60);
+    const samples = [[0, 0]];
+    for (let i = 0, time = 0; time < 3; i++) {
+      const dt = intervals[i % intervals.length];
+      time += dt;
+      const lift = 9 * (1 - Math.cos(Math.min(1, time / 1.5) * 2 * Math.PI));
+      // Exercise sub-pixel fluctuations as well as the uneven browser clock.
+      frame(mesh, dt, undefined, translated(0, lift + (i % 2 ? .002 : -.002)));
+      samples.push([time, binding.state.motion.bounce.position]);
+    }
+    const cloned = createFineSurface(ribbon);
+    cloned.regions[0].state = structuredClone(binding.state);
+    frame(mesh, .021, undefined, translated(0, .002));
+    frame(cloned, .021, undefined, translated(0, .002));
+    assert.deepEqual(cloned.cur, mesh.cur);
+    frame(mesh, .013, undefined, translated(0, 100));
+    assert.deepEqual(binding.state.motion.bounce, { position: 0, velocity: 0 });
+    assert.equal(binding.state.motion.lastAcceleration, 0);
+    return samples;
+  }
+  const steady = bounce([1 / 60]);
+  const uneven = bounce([.010, .024, .013, .021]);
+  const peak = Math.max(...steady.map(([, y]) => Math.abs(y)));
+  assert.ok(peak > .015);
+  let index = 1;
+  for (const [time, y] of uneven.slice(1).filter(([t]) => t < 3)) {
+    while (steady[index][0] < time) index++;
+    const [t0, y0] = steady[index - 1], [t1, y1] = steady[index];
+    const expected = y0 + (y1 - y0) * (time - t0) / (t1 - t0);
+    assert.ok(Math.abs(y - expected) < .06 * peak);
+  }
+  const tail = uneven.filter(([t]) => t > 2.7);
+  assert.ok(tail.every(([, y]) => Math.abs(y) < .05 * peak));
+});
+
+test('short bow loops and ribbons settle after a single head turn across frame rates', () => {
+  const ribbon = { ...fineRegion, material: 'ribbon', id: 'ribbon' };
+  const loop = { kind: 'loop', tip: [64, 52], outline: [[48, 41], [73, 41], [73, 63], [48, 63]], feather: 4 };
+  const panels = [{ ...ribbon, bows: [{ knot: [50, 50], radius: 4, pieces: [loop] }] }];
+  function swing(fps) {
+    const mesh = createRegionSurface(panels, base, 1, 1, undefined, 800);
+    const bindings = mesh.regions;
+    assert.equal(bindings[0].rate, .62);
+    assert.equal(bindings[1].rate, 1.05);
+    const samples = [];
+    frame(mesh, 1 / fps);
+    for (let n = 1; n <= 3 * fps; n++) {
+      const t = n / fps;
+      const u = Math.min(1, t / .4);
+      frame(mesh, 1 / fps, undefined, translated(8 * Math.sin(Math.PI * u) ** 2, 0));
+      if (n % (fps / 30) === 0) samples.push(bindings.map(b => b.state.spring.cloth.position - b.state.lastDrive));
+    }
+    return samples;
+  }
+  const at30 = swing(30), at60 = swing(60), at120 = swing(120);
+  for (let part = 0; part < 2; part++) {
+    const peak = Math.max(...at60.map(row => Math.abs(row[part])));
+    assert.ok(peak > .10);
+    const visible = at60.slice(12).map(row => row[part]).filter(value => Math.abs(value) > .05 * peak);
+    assert.ok(visible.slice(1).filter((value, i) => value * visible[i] < 0).length <= 2);
+    assert.ok(Math.abs(at60.at(-1)[part]) < .002);
+    for (let i = 0; i < at30.length; i++) {
+      near(at30[i][part], at60[i][part], .08 * peak);
+      near(at60[i][part], at120[i][part], .04 * peak);
+    }
+  }
+});
+
 test('a rigid pin rotates and bobs without changing distances between interior points', () => {
   const mesh = createFineSurface({ ...fineRegion, material: 'rigid', id: 'pin' });
   const pivot = vertex(mesh, 50, 50), tip = vertex(mesh, 50, 70), side = vertex(mesh, 70, 50);

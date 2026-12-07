@@ -1,7 +1,8 @@
 import { expressionParameterNames, isExpressionId } from '../../../src/expressionPresets.mjs';
 import type { PsdMotionParameters } from '../psdMotionProfile';
 import type { TrackingInput } from '../tracking/pose.mjs';
-import { advanceConversation, createConversationState } from './conversationMotion';
+import { advanceConversation, advanceSpeechArticulation, createConversationState, createSpeechArticulation,
+  neutralSpeechArticulation } from './conversationMotion';
 import { createDetailState, sampleDetailMotion, type DetailState } from './detailMotion';
 import { advanceExpressionReaction, advanceExpressionStance, createExpressionReaction, createExpressionStance,
   setExpressionStance, startExpressionReaction, type ExpressionReaction, type ExpressionStance } from './expressionReaction';
@@ -22,6 +23,7 @@ const clamp = (value: number) => Math.max(-1, Math.min(1, value));
 export class ExtendedAvatarMotion {
   readonly lookTarget = createLookTargetController();
   private conversation = createConversationState();
+  private speechArticulation = createSpeechArticulation();
   private voiceTail = 0;
   private reaction = createExpressionReaction();
   private stance = createExpressionStance();
@@ -49,8 +51,14 @@ export class ExtendedAvatarMotion {
     return advanceExpressionReaction(this.reaction, dt);
   }
 
-  updateIris(params: PsdMotionParameters, dt: number, enabled: boolean) {
-    this.irisFrame = advanceIrisSettle(this.iris, dt, params.eyeOpenL, params.eyeOpenR, params.eyeX, params.eyeY, enabled);
+  updateIris(params: PsdMotionParameters, dt: number, enabled: boolean, flexLash: boolean) {
+    this.irisFrame = advanceIrisSettle(this.iris, dt, params.eyeOpenL, params.eyeOpenR, params.eyeX, params.eyeY, enabled, flexLash);
+  }
+
+  articulateSpeech(dt: number, speech: number | null) {
+    if (speech !== null) return advanceSpeechArticulation(this.speechArticulation, dt, speech);
+    if (this.speechArticulation.slow || this.speechArticulation.fast) this.speechArticulation = createSpeechArticulation();
+    return neutralSpeechArticulation;
   }
 
   advanceOrganicIdle(dt: number) {
@@ -162,17 +170,20 @@ export class ExtendedAvatarMotion {
 
   snapshot() {
     return { conversationState: { ...this.conversation }, voiceTail: this.voiceTail,
+      speechArticulation: { ...this.speechArticulation },
       expressionReaction: structuredClone(this.reaction), irisSettle: structuredClone(this.iris), detailState: structuredClone(this.detail),
       expressionStance: structuredClone(this.stance), idleFluid: { ...this.fluid }, organicIdle: structuredClone(this.organic),
       lookTargetState: this.lookTarget.snapshot() };
   }
 
   restore(state: { conversationState?: ConversationState; voiceTail?: number; expressionReaction?: ExpressionReaction;
+    speechArticulation?: ReturnType<typeof createSpeechArticulation>;
     expressionStance?: ExpressionStance; idleFluid?: ReturnType<typeof createIdleFluid>;
     organicIdle?: ReturnType<typeof createOrganicIdle>;
     irisSettle?: IrisSettle; detailState?: DetailState; lookTargetState?: LookTargetState }) {
     this.lookTarget.restore(state.lookTargetState);
     this.conversation = { ...createConversationState(), ...state.conversationState };
+    this.speechArticulation = state.speechArticulation ? { ...state.speechArticulation } : createSpeechArticulation();
     this.voiceTail = state.voiceTail ?? 0;
     if (state.expressionReaction) this.reaction = structuredClone(state.expressionReaction);
     this.stance = state.expressionStance ? structuredClone(state.expressionStance) : createExpressionStance();

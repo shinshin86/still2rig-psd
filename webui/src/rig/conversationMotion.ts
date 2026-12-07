@@ -1,5 +1,27 @@
 import { gesturePulse } from './expressionReaction';
 
+export const neutralSpeechArticulation = { form: 0, widthScale: 1 };
+
+export function createSpeechArticulation() {
+  return { fast: 0, slow: 0, phase: 0 };
+}
+
+export function advanceSpeechArticulation(state: ReturnType<typeof createSpeechArticulation>, dt: number, speech: number) {
+  const input = speech > .02 ? speech : 0;
+  // The difference between two exact envelope followers tracks a rising or
+  // falling syllable without depending on the size of the frame step.
+  state.fast += (input - state.fast) * -Math.expm1(-18 * dt);
+  state.slow += (input - state.slow) * -Math.expm1(-6 * dt);
+  if (input > .08) state.phase = (state.phase + 2 * Math.PI * 3.6 * dt) % (2 * Math.PI);
+  if (!input && state.fast < .0001 && state.slow < .0001) {
+    state.fast = state.slow = state.phase = 0;
+    return neutralSpeechArticulation;
+  }
+  const presence = Math.min(1, state.slow / .20);
+  const vowel = presence * Math.tanh(2.5 * (state.fast - state.slow) + .92 * (state.fast - .45) + .20 * Math.sin(state.phase));
+  return { form: .35 * vowel, widthScale: 1 + .12 * vowel };
+}
+
 export function createConversationState() {
   return { glance: 0, shoulders: 0, quietSeconds: 1, beatSeconds: 1, accent: 0, talking: false,
     side: -1, slowEnergy: 0, lastSpeech: 0, accentSeconds: 1, accentEnergy: 0, tilt: 0 };
