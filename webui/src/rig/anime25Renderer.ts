@@ -7,7 +7,9 @@ import { ExtendedAvatarMotion } from './extendedAvatarMotion';
 import { breathingWave } from './conversationMotion';
 import { advanceCamera, computeCameraPreset, createCameraState, isCameraPreset, startCameraTransition,
   type CameraPreset, type CameraState, type CameraView } from './cameraFraming';
-import { advanceHairFollower, createHairFollower, hairGravityPull, saturateHairTip, type HairFollower } from './hairFollowThrough';
+import { advanceHairFollower, advanceTrailingHairFollower, createHairFollower, hairGravityPull,
+  sampleHairSCurve, saturateHairTip, type HairFollower } from './hairFollowThrough';
+import { computeGazeLidBrowFollow } from './irisSettle';
 import { clampRegionImpulse, createRegionSurface, projectRegionSurface, moveRegions,
   type MoveRegionsOptions, type RegionBindings } from './regionMotion';
 import { findHangingHeadwear, type Pendant } from './hangingHeadwear.mjs';
@@ -39,6 +41,8 @@ import {
 // Match the authored pose response of the original 60 Hz preview.
 const POSE_DECAY_RATE = -60 * Math.log1p(-14 / 60);
 const SIMULATION_HZ = 120;
+const idleAxes = { angleX: 'ax', angleY: 'ay', angleZ: 'az', eyeX: 'ex', eyeY: 'ey' } as const;
+const idleKeys = Object.keys(idleAxes) as (keyof typeof idleAxes)[];
 
 interface Point {
   cx: number;
@@ -93,6 +97,7 @@ interface StrandSpring {
   stiff: SpringAxis;
   soft: SpringAxis;
   follower?: HairFollower;
+  tipFollower?: HairFollower;
   liftFollower?: HairFollower;
   phase: number;
 }
@@ -644,7 +649,7 @@ function createRenderLayer(
     layer.spr = strands.map((_, index) => ({
       stiff: { x: 0, v: 0, dx: 0 },
       soft: { x: 0, v: 0, dx: 0 },
-      ...(motion ? { follower: createHairFollower(), liftFollower: createHairFollower() } : {}),
+      ...(motion ? { follower: createHairFollower(), tipFollower: createHairFollower(), liftFollower: createHairFollower() } : {}),
       phase: index * 1.37 + layer.z,
     }));
 
@@ -846,6 +851,7 @@ function createRenderer(
   const layers = rig.layers
     .map((layer) => createRenderLayer(gl, layer, canvasWidth, canvasHeight, anchors, motion))
     .filter((layer): layer is RenderLayer => Boolean(layer));
+  const faceDepth = layers.find(layer => layer.bn === 'face')?.depth ?? 1;
   const regionIds = motion ? new Set<string>() : undefined;
   let hostLayers: Map<string, RenderLayer> | undefined;
   let regionOptions: MoveRegionsOptions | undefined;
@@ -892,6 +898,9 @@ function createRenderer(
   // With neither joint covered by paint, even a small change of pivot can
   // expose the background. Keep the existing pose and followers for this rig.
   const bodyGeometry = measuredBody?.jaw || measuredBody?.collar ? measuredBody : null;
+  const idleCollarY = bodyGeometry?.collar?.y ?? anchors.neckBottom;
+  const idleCollarReach = Math.max(1, (anchors.face.y1 - anchors.face.y0) * .65);
+  let groundedIdle = false;
   let bodyPose = bodyGeometry ? solveBodyPose(bodyGeometry, 0, 0, 0) : null;
   const jointPoint = new Float32Array(2);
   const weightSupport = motion ? locateWeightShift(layers, anchors, canvasWidth, canvasHeight) : null;
@@ -1154,10 +1163,20 @@ function createRenderer(
   let phraseNod = 0;
 
   function jointRelief(layer: RenderLayer) {
-    // The scalp and facial drawings turn together. Full foreground/background
-    // parallax here would open the parting before the free hair even swings.
     if (layer.detailPart === 'earring') return 1;
-    return layer.group === 'head' || layer.detailPart === 'neck' ? .25 : 1;
+    if (layer.group !== 'head') return layer.detailPart === 'neck' ? .25 : 1;
+    if (!livelyBlend) return .25;
+    if (layer.bn === 'back hair' || layer.bn === 'headwear') return .25 + .32 * livelyBlend;
+    if (layer.bn === 'front hair') return .25 + .22 * livelyBlend;
+    return .25 + .10 * livelyBlend;
+  }
+
+  function jointDepth(layer: RenderLayer) {
+    // Bring the face and its painted features onto the same plane as the
+    // depth of the surrounding hair increases.
+    if (!livelyBlend || layer.group !== 'head' || layer.detailPart === 'hair' ||
+        layer.detailPart === 'earring' || layer.bn === 'headwear') return layer.depth;
+    return layer.depth + (faceDepth - layer.depth) * livelyBlend;
   }
 
   function jointWeight(layer: RenderLayer, y: number, detail: number) {
@@ -1170,8 +1189,11 @@ function createRenderer(
       return .55 * smooth((anchors.neckBottom - y) / Math.max(1, anchors.neckBottom - anchors.neckTop));
     }
     if (layer.detailPart === 'earring') return weight + (1 - weight) * detail;
-    if (layer.detailPart === 'tie' || layer.bn === 'sleeve' || layer.bn === 'skirt') return weight + (.16 - weight) * detail;
-    return weight;
+    const garment = layer.detailPart === 'tie' || layer.bn === 'sleeve' || layer.bn === 'skirt';
+    const follow = garment ? weight + (.16 - weight) * detail : weight;
+    // The collar shares the head pivot, but this influence ends above the
+    // waist. Whole-body lean still comes from the body and weight controls.
+    return groundedIdle && layer.group === 'body' ? follow * (1 - smooth((y - idleCollarY) / idleCollarReach)) : follow;
   }
 
   function deform(layer: RenderLayer, params: MotionParams, elapsed: number) {
@@ -1205,7 +1227,22 @@ function createRenderer(
     const drawnFeatures = activeDrawing && layer.side ? eyeFeatures[activeDrawing.drawing][layer.side as 'L'|'R'] : undefined;
     const lowerProgress = Math.max(expression.smileProgress, params.eyeNarrow * 0.8 * (1 - Math.min(1, wink / 0.9)));
     const winkClosure = wink > 0 ? Math.max(Math.min(1, wink / 0.9), 1 - (layer.side === 'L' ? params.eyeOpenL : params.eyeOpenR)) : 0;
-    const lidParameters = { upperLid: params.upperLid, eyeWide: params.eyeWide,
+    const eyeSide = layer.side === 'L' || layer.side === 'R' ? layer.side : undefined;
+    const trackingOpen = eyeSide === 'L' ? trackingInput?.eyeOpenL : trackingInput?.eyeOpenR;
+    const gazeFollow = livelyBlend && motionEnabled && eyeSide && eyeAnchor
+      ? computeGazeLidBrowFollow(params.eyeY, livelyBlend * params.expressiveMotion * params.detailMotion * Math.min(1, intensity), {
+        eyeOpen, activeDrawing: Boolean(activeDrawing || eyeDrawings[eyeSide] !== 'neutral' || requestedWink),
+        smileProgress: Math.max(lowerProgress, smileForSide(params, eyeSide)), blinking: blinkT >= 0,
+        authoredUpperLid: params.upperLid || params.lidTilt, authoredEyeWide: params.eyeWide,
+        authoredBrow: params.brow || params.browWorry || params.browAngry || params.browFlat || params.browAngSym ||
+          (eyeSide === 'L' ? params.browAngL : params.browAngR),
+        trackingHasBrow: trackingWeight > 0 && trackingInput?.brow !== undefined,
+        trackingHasEyeOpen: trackingWeight > 0 && trackingOpen !== undefined,
+      }) : undefined;
+    const useGazeLid = gazeFollow && (layer.bn === 'eyewhite' || layer.bn === 'eyelash');
+    const lidParameters = {
+      upperLid: useGazeLid && gazeFollow.upperLid ? gazeFollow.upperLid : params.upperLid,
+      eyeWide: useGazeLid && gazeFollow.lidLift ? gazeFollow.lidLift : params.eyeWide,
       lidTilt: params.lidTilt, faceCenterX: anchors.face.cx };
     const mouthHalfWidth = (anchors.mouth.x1 - anchors.mouth.x0) / 2;
     const strandCount = layer.strands?.length || 0;
@@ -1228,6 +1265,7 @@ function createRenderer(
     const bendCos = bendTilt ? Math.cos(bendTilt) : 1, bendSin = bendTilt ? Math.sin(bendTilt) : 0;
     const centerX = layer.x + layer.w / 2;
     const centerY = layer.y + layer.h / 2;
+    const sharedDepth = jointDepth(layer);
     const pendantAngle = layer.pendantVertices && secondary ? secondary.ornament * detail * params.detailAccessory * .34 : 0;
     const pendantSin = Math.sin(pendantAngle), pendantCosDelta = Math.cos(pendantAngle) - 1;
     const splitArmJoint = livelyBlend ? layer.splitArmJoint : undefined;
@@ -1246,7 +1284,7 @@ function createRenderer(
       const splitFreedom = splitArmJoint ? 1 - livelyBlend * (1 - splitArmJoint.clearance[vertex]) : 1;
       const shirtFreedom = legacyFreedom * splitFreedom;
       let depth = layer.armJoint
-        ? layer.armJoint.depth + legacyFreedom * (layer.depth - layer.armJoint.depth) : layer.depth;
+        ? layer.armJoint.depth + legacyFreedom * (sharedDepth - layer.armJoint.depth) : sharedDepth;
       if (splitArmJoint) depth = splitArmJoint.depth + splitFreedom * (depth - splitArmJoint.depth);
       layer.inkVisibility[vertex] = 1;
       layer.lidShade[vertex] = 0;
@@ -1385,7 +1423,8 @@ function createRenderer(
       if (layer.bn === 'eyebrow' && eyeAnchor) {
         const shaped = shapeBrow(x, y, eyeAnchor, layer.side, params);
         x = shaped.x; y = shaped.y;
-        y += (-params.brow * 9 + expression.blinkBrow * 3.5) * faceScale;
+        const brow = gazeFollow?.brow ? params.brow + gazeFollow.brow : params.brow;
+        y += (-brow * 9 + expression.blinkBrow * 3.5) * faceScale;
         const sideAngle =
           layer.side === 'L' ? params.browAngL : params.browAngR;
         const symmetricAngle =
@@ -1472,16 +1511,19 @@ function createRenderer(
           const rotatedY = rx * sinZ + ry * cosZ;
           x += (rotatedX - rx) * headWeight;
           y += (rotatedY - ry) * headWeight;
+          // A cropped face can lack a usable jaw or collar. Keep its fallback
+          // pose and apply the same depth gains relative to the legacy mesh.
+          const depthShift = livelyBlend && isHead && part !== 'earring' ? (depth - 1) * (.75 + relief) : depth - 1;
           x +=
             headWeight *
             faceScale *
-            (params.angleX * (14 + 40 * (depth - 1)) +
+            (params.angleX * (14 + 40 * depthShift) +
               params.angleX * (neckPivot.cy - y) * 0.028);
           y +=
             headWeight *
             faceScale *
-            (-params.angleY * (9 + 30 * (depth - 1)) -
-              params.angleY * (depth - 1) * (y - faceCenter.y) * 0.05);
+            (-params.angleY * (9 + 30 * depthShift) -
+              params.angleY * depthShift * (y - faceCenter.y) * 0.05);
         }
       }
 
@@ -1534,12 +1576,14 @@ function createRenderer(
         const softMix = u ** 1.2 * (isFrontHair ? params.fhSoft : params.soft);
         let dx = 0;
         let tipDisplacement = 0;
+        let trailingDisplacement = 0;
         let verticalTip = 0;
         for (let strand = 0; strand < strandCount; strand += 1) {
           const weight = layer.sw[vertex * strandCount + strand];
           if (weight < 0.001) continue;
           const spring = layer.spr[strand];
           if (followMix > 0 && spring.follower) tipDisplacement += weight * spring.follower.offset;
+          if (followMix > 0 && livelyBlend && spring.tipFollower) trailingDisplacement += weight * spring.tipFollower.offset;
           if (followMix > 0 && spring.liftFollower) verticalTip += weight * spring.liftFollower.offset;
           dx +=
             weight *
@@ -1552,12 +1596,21 @@ function createRenderer(
           const length = layer.strandSpan[vertex] * (1 - fixedRoot);
           const tip = livelyBlend ? saturateHairTip(tipDisplacement * tipGain, length)
             : clamp(tipDisplacement * tipGain, -.48 * length, .48 * length);
-          const travel = tip * free * free;
+          let travel = tip * free * free;
           // x = tip * free². Integrate sqrt(1 - (dx/ds)²) along the
           // strand so the painted lock bends upwards without stretching.
           const slope = 2 * tip * free / length;
           let shortening = 0;
-          if (Math.abs(slope) > .001) {
+          if (livelyBlend && trailingDisplacement !== tipDisplacement) {
+            const trailing = saturateHairTip(trailingDisplacement * tipGain, length);
+            // Limit the end tangent when the two stages swing in opposite directions.
+            const end = clamp(tip + (trailing - tip) * livelyBlend,
+              (tip - .95 * length) / 3, (tip + .95 * length) / 3);
+            const wave = sampleHairSCurve(free, tip, end, length);
+            travel = wave.travel;
+            shortening = wave.heightDrop;
+            if (!bendTilt) y -= shortening * followMix;
+          } else if (Math.abs(slope) > .001) {
             const heightRatio = .5 * (Math.sqrt(1 - slope * slope) + Math.asin(slope) / slope);
             shortening = length * free * (1 - heightRatio);
             if (!bendTilt) y -= shortening * followMix;
@@ -1652,7 +1705,7 @@ function createRenderer(
     const head = layer.group === 'head' || layer.detailPart === 'earring';
     const weight = jointWeight(layer, y, params.detailMotion);
     const animatedY = y + phraseNod * bodyPose.body.height * .023 * weight;
-    projectJoint(mountPoint, bodyPose, x, animatedY, weight, (layer.depth - 1) * jointRelief(layer), Number(head));
+    projectJoint(mountPoint, bodyPose, x, animatedY, weight, (jointDepth(layer) - 1) * jointRelief(layer), Number(head));
     mountPoint[0] += shoulderState.turn * shoulderX;
     mountPoint[1] += shoulderState.turn * shoulderY;
     const breath = layer.group === 'body' ? params.breath * 2 : params.breathHead * 1.6;
@@ -1665,6 +1718,7 @@ function createRenderer(
   let regionPhysics = 0;
   function advancePose(now: number, dt: number, profile: PsdMotionProfile, base: PsdMotionParameters) {
     const time = now / 1000;
+    groundedIdle = motion !== null && profile.automation.idle;
     Object.assign(target, base, { breath: 0, breathHead: 0 });
     const activeIntensity = motionEnabled ? intensity : 0;
     const reaction = motion?.advanceReaction(dt);
@@ -1690,10 +1744,10 @@ function createRenderer(
       sway * idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.08 * Math.sin(time * 0.31 + 1.7);
     target.angleZ +=
       sway * idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.07 * Math.sin(time * 0.23 + 0.5);
-    // In the extended pose the torso leans toward the side taking the weight.
-    const idleBody = sway * idleIntensity * motionTuning.idleScale *
-      (motion ? Math.sin(time * .64) : Math.sin(time * .19 + 2.1));
-    target.body += idleBody * (motion ? .55 : IDLE_SWAY_SCALE * .1);
+    if (!motion) {
+      const idleBody = sway * idleIntensity * motionTuning.idleScale * Math.sin(time * .19 + 2.1);
+      target.body += idleBody * (IDLE_SWAY_SCALE * .1);
+    }
 
     motion?.gaze(target, profile.parameters, trackingInput, idleIntensity * motionTuning.idleHeadScale, time);
     if (actingIntensity > 0) {
@@ -1721,9 +1775,24 @@ function createRenderer(
       -1,
       1,
     );
-    target.body = clamp(target.body + randomTarget.bd * actingIntensity, -1, 1);
+    if (!motion) target.body = clamp(target.body + randomTarget.bd * actingIntensity, -1, 1);
     target.eyeX = clamp(target.eyeX + randomTarget.ex * actingIntensity, -1, 1);
     target.eyeY = clamp(target.eyeY + randomTarget.ey * actingIntensity, -1, 1);
+
+    const organicBlend = smooth(livelyBlend);
+    const organic = organicBlend && actingIntensity ? motion?.advanceOrganicIdle(dt) : undefined;
+    const mood = Math.max(base.foreheadShadow, base.eyeDim);
+    if (organic && motion) {
+      const looking = motion.lookTarget.hasTarget();
+      for (const key of idleKeys) {
+        const eye = key === 'eyeX' || key === 'eyeY';
+        const reserved = base[key] !== 0 || (looking && (eye || key === 'angleX' || key === 'angleY'));
+        const scale = actingIntensity * motionTuning.idleHeadScale * (1 - (eye ? .93 : .82) * mood);
+        // Camera input is composed below and attenuates both idle sources.
+        target[key] = reserved ? base[key] : clamp(target[key] +
+          (base[key] + organic[idleAxes[key]] * scale - target[key]) * organicBlend, -1, 1);
+      }
+    }
 
     const canCue = Boolean(actingBlink && activeIntensity && base.expressiveMotion && profile.automation.blink &&
       eyeOpenOverride === null && !(trackingWeight > 0 &&
@@ -1785,9 +1854,7 @@ function createRenderer(
     }
     if (voiceMouth !== null) target.mouthOpen = Math.max(target.mouthOpen, voiceMouth);
     if (!weightSupport) target.weightShift = 0;
-    else if (motionEnabled && motion) {
-      motion.balance(target, trackingInput, trackingWeight, idleBody);
-    }
+    else if (motionEnabled) motion?.balance(target, trackingInput, trackingWeight);
     const trackingLipWidth = motion?.lipWidth(target, profile.parameters, trackingInput, trackingWeight, mouthContours) ?? false;
     const response = motion ? 2 ** (2 * base.poseResponse - 1) : 1;
     const idleEase = profile.automation.idle ? 1 - .25 * livelyBlend : 1;
@@ -1805,6 +1872,9 @@ function createRenderer(
         ? (key === 'eyeOpenL' || key === 'eyeOpenR' ? 1 : 1 - Math.exp(-dt / 0.025))
         : poseBlend;
       current[key] += (target[key] - current[key]) * alpha;
+      // Returning to pose strength 1 must reach the legacy solver and clear
+      // its extra hair follower even after the blend has reached float precision.
+      if (motion && key === 'poseStrength' && Math.abs(target[key] - current[key]) < 1e-6) current[key] = target[key];
       // A discrete expression handoff must reach an exact slider threshold,
       // rather than approach it forever from one side through smoothing.
       if ((key.startsWith('eyeOpen') || key.startsWith('eyeSmile') || key.startsWith('eyeWink') || drawnEyeDefinitions.some(def=>def.parameter===key) || key === 'mouthFrown' || key === 'mouthLaugh' || key === 'mouthRound') && Math.abs(target[key] - current[key]) < 0.001) current[key] = target[key];
@@ -1824,7 +1894,7 @@ function createRenderer(
     const lively = motion ? clamp((params.poseStrength - 1) / .5, 0, 1) : 0;
     livelyBlend = lively;
     headRollGain = .07 + .075 * lively;
-    torsoRollGain = .028 + .040 * lively;
+    torsoRollGain = .028 + .014 * lively;
     hairReach = 1 + .55 * lively * clamp(motionTuning.hairAmplitudeScale / 1.25, 0, 1.3);
     const liftTravel = 1 + .35 * lively;
     const acting = motion && reaction
@@ -1874,15 +1944,20 @@ function createRenderer(
     const breath = motion ? breathingWave(time, params.expressiveMotion) : 0.5 + 0.5 * Math.sin(breathPhase);
     const breathHead = motion ? breathingWave(time, params.expressiveMotion, -.6) : 0.5 + 0.5 * Math.sin(breathPhase - 0.6);
     const breathScale = idleIntensity * motionTuning.breathScale * liftTravel;
-    params.breath = breathScale * breath - dragInertia.y * 0.22 * motionTuning.dragScale;
+    const idleBodyScale = motion ? motionTuning.idleScale : 1;
+    params.breath = breathScale * breath * idleBodyScale - dragInertia.y * 0.22 * motionTuning.dragScale;
     params.breathHead = breathScale * breathHead - dragInertia.y * 0.14 * motionTuning.dragScale;
     // Idle gestures and the slider lift the hands; each breath adds a trace.
-    armRaise = idleValues.arm * actingIntensity + idleIntensity * params.breath * .6 + (acting?.armLift ?? 0);
+    let idleArm = idleValues.arm * actingIntensity * idleBodyScale;
+    if (organic) idleArm = base.armY || base.armPos || base.armFront ? 0
+      : idleArm + (organic.arm * actingIntensity * idleBodyScale * (1 - .72 * mood) - idleArm) * organicBlend;
+    armRaise = idleArm + idleIntensity * params.breath * .6 + (acting?.armLift ?? 0);
     // Gravity keeps a hanging arm closer to vertical while the torso leans,
     // and the spring makes it lag, overshoot a little and settle.
     const armBody = lively ? scalePose(params.body, params.poseStrength) : params.body;
     const bodyDegrees = armBody * torsoRollGain * 180 / Math.PI;
-    const wantFront = hasFrontArms && (params.armFront >= .5 || idleValues.front * actingIntensity >= .5);
+    const idleFront = organic ? idleValues.front * (1 - organicBlend) : idleValues.front;
+    const wantFront = hasFrontArms && (params.armFront >= .5 || idleFront * actingIntensity >= .5);
     if (wantFront !== armPose.front && !armPose.leaving) { armPose.leaving = true; armPose.started = time; }
     // Leaving the hanging pose the hands swing in; leaving the front pose
     // they open out. The other drawing enters from the matching side.
@@ -2019,6 +2094,10 @@ function createRenderer(
           const equilibrium = lively ? windTravel + hairGravityPull(worldHeadTilt, Math.max(1, length), gravityWeight) : windTravel;
           advanceHairFollower(spring.follower, bodyPose ? rootTravel : hairRoot, equilibrium,
             length, faceHeight, params.detailHairLag, softness, hairAfter, dt, hairReach);
+          if (lively && spring.tipFollower) {
+            advanceTrailingHairFollower(spring.tipFollower, spring.follower.offset, length, faceHeight,
+              params.detailHairLag, softness, hairAfter, dt);
+          } else if (spring.tipFollower?.ready) Object.assign(spring.tipFollower, createHairFollower());
           const vertical = spring.liftFollower;
           if (vertical && (actingLift || vertical.ready)) {
             const root = actingLift * faceScale * bodyCos;
@@ -2031,6 +2110,7 @@ function createRenderer(
         } else if (spring.follower) {
           spring.follower.ready = false;
           spring.follower.offset = 0;
+          if (spring.tipFollower?.ready) Object.assign(spring.tipFollower, createHairFollower());
           if (spring.liftFollower) {
             spring.liftFollower.ready = false;
             spring.liftFollower.offset = 0;
@@ -2089,6 +2169,7 @@ function createRenderer(
     if (regionOptions) {
       regionOptions.idleActive = motionEnabled && profile.automation.idle;
       regionOptions.actingLift = -actingLift * faceScale;
+      regionOptions.chainFlex = livelyBlend;
     }
     // Attachments sample the host's current coarse pose, independent of paint order.
     if (hostLayers) for (const layer of hostLayers.values()) deformLayer(layer, params, elapsed);
@@ -2345,6 +2426,7 @@ function createRenderer(
       if (!value) {
         blinkT = -1;
         motion?.cancelExpressionReaction();
+        motion?.resetOrganicIdle();
         if (actingBlink) actingBlink.pending = 0;
         randomTarget.ax = 0;
         randomTarget.ay = 0;
@@ -2461,6 +2543,7 @@ function createRenderer(
           Object.assign(spring.soft, saved.soft);
           spring.phase = saved.phase;
           if (spring.follower && saved.follower) Object.assign(spring.follower, saved.follower);
+          if (spring.tipFollower) Object.assign(spring.tipFollower, saved.tipFollower ?? createHairFollower());
           if (spring.liftFollower && saved.liftFollower) Object.assign(spring.liftFollower, saved.liftFollower);
         });
       }

@@ -2,6 +2,33 @@ const duration = .45;
 const lag = .055;
 const cap = 1.8;
 const quiet = { scaleX: 0, scaleY: 0, offsetX: 0, offsetY: 0 };
+const noGazeFollow = { upperLid: 0, lidLift: 0, brow: 0 };
+
+interface GazeFollowGuards {
+  eyeOpen: number;
+  activeDrawing: boolean;
+  smileProgress: number;
+  blinking: boolean;
+  authoredUpperLid: number;
+  authoredEyeWide: number;
+  authoredBrow: number;
+  trackingHasBrow: boolean;
+  trackingHasEyeOpen: boolean;
+}
+
+export function computeGazeLidBrowFollow(eyeY: number, gazeStrength: number, guards: GazeFollowGuards) {
+  if (!eyeY || gazeStrength <= 0 || guards.eyeOpen <= .5 || guards.activeDrawing ||
+      guards.smileProgress > .05 || guards.blinking) return noGazeFollow;
+  const opening = Math.min(1, (guards.eyeOpen - .5) / .35);
+  const weight = Math.min(1, Math.abs(eyeY)) * gazeStrength * opening * opening * (3 - 2 * opening);
+  const allowLid = !guards.authoredUpperLid && !guards.authoredEyeWide && !guards.trackingHasEyeOpen;
+  const allowBrow = !guards.authoredBrow && !guards.trackingHasBrow;
+  return {
+    upperLid: allowLid && eyeY > 0 ? .14 * weight : 0,
+    lidLift: allowLid && eyeY < 0 ? .18 * weight : 0,
+    brow: allowBrow ? (eyeY > 0 ? -.10 : .14) * weight : 0,
+  };
+}
 
 export function createIrisSettle() {
   const eye = () => ({ armed: false, age: null as number | null, offsetX: 0, offsetY: 0 });

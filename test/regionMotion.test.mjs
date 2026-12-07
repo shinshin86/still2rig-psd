@@ -64,6 +64,36 @@ test('a turn moves the hem on a stationary waist, then settles without folding t
   assert.ok(Math.abs(mesh.cur[tip] - rest[tip]) < .1);
 });
 
+test('a flexible chain bends progressively while a stiff chain keeps its single rotation', () => {
+  const chain = { layer: 'headwear', material: 'chain', pivot: [52, 20], tip: [52, 76],
+    outline: [[4, 4], [96, 4], [96, 96], [4, 96]], feather: 4 };
+  function run(stiff, chainFlex) {
+    const surface = createRegionSurface([{ ...chain, stiff }], base, 1, 1);
+    const index = y => surface.base.findIndex((x, i) => i % 2 === 0 && x === 52 && surface.base[i+1] === y);
+    const [pin, mid, tip] = [20, 48, 76].map(index);
+    assert.ok(pin >= 0 && mid >= 0 && tip >= 0);
+    const tilt = .18, sin = Math.sin(tilt), cos = Math.cos(tilt);
+    let bend = 0;
+    for (let frame = 0; frame < 900; frame++) {
+      const shift = frame > 24 ? 20 : frame * 20 / 24;
+      const pose = base.map((value, i) => i % 2 ? base[i-1] * sin + value * cos : value * cos - base[i+1] * sin + shift);
+      projectRegionSurface(surface, frame > 0 ? pose : base);
+      const [px, py] = surface.cur.slice(pin, pin + 2);
+      moveRegions(surface, 1/60, 1, 1, 1, .5, 1, 0, 0, { chainFlex });
+      assert.equal(surface.cur[pin], px);
+      assert.equal(surface.cur[pin + 1], py);
+      const angle = i => Math.atan2(surface.cur[i] - px, surface.cur[i+1] - py);
+      bend = Math.max(bend, Math.abs(angle(tip) - angle(mid)));
+    }
+    return { bend, rest: [...surface.cur.slice(tip, tip + 2)] };
+  }
+  const standard = run(false, 0), flexible = run(false, 1), stiff = run(true, 1);
+  assert.ok(flexible.bend > .002);
+  assert.ok(standard.bend < 1e-5 && stiff.bend < 1e-5);
+  assert.deepEqual(flexible.rest, standard.rest);
+  assert.deepEqual(stiff, run(true, 0));
+});
+
 test('a charm stays attached to the bending ribbon and has its own motion below the pin', () => {
   const ribbon = { layer: 'headwear', material: 'ribbon', pivot: [50, 16], tip: [50, 76],
     outline: [[5, 5], [95, 5], [95, 98], [5, 98]], feather: 8 };

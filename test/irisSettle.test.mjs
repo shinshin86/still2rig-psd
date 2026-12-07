@@ -7,13 +7,36 @@ const entry = fileURLToPath(new URL('../webui/src/rig/irisSettle.ts', import.met
 const [bundle] = await build({ configFile: false, logLevel: 'silent', build: {
   lib: { entry, formats: ['es'] }, write: false,
 } });
-const { createIrisSettle, advanceIrisSettle } =
+const { createIrisSettle, advanceIrisSettle, computeGazeLidBrowFollow } =
   await import('data:text/javascript,' + encodeURIComponent(bundle.output.find(file => file.type === 'chunk').code));
 
 const quiet = { scaleX: 0, scaleY: 0, offsetX: 0, offsetY: 0 };
 const still = { L: quiet, R: quiet };
 const step = (state, dt = 1 / 120, l = 1, r = 1, x = 0, y = 0, enabled = true) =>
   advanceIrisSettle(state, dt, l, r, x, y, enabled);
+
+test('vertical gaze follows the open neutral eye with the proper lid and brow direction', () => {
+  const guards = { eyeOpen: 1, activeDrawing: false, smileProgress: 0, blinking: false,
+    authoredUpperLid: 0, authoredEyeWide: 0, authoredBrow: 0, trackingHasBrow: false, trackingHasEyeOpen: false };
+  const neutral = { upperLid: 0, lidLift: 0, brow: 0 };
+  const gaze = (y, extra, strength = 1) => computeGazeLidBrowFollow(y, strength, { ...guards, ...extra });
+  assert.deepEqual(gaze(0), neutral);
+  assert.deepEqual(gaze(1), { upperLid: .14, lidLift: 0, brow: -.1 });
+  assert.deepEqual(gaze(-1), { upperLid: 0, lidLift: .18, brow: .14 });
+  assert.deepEqual(gaze(-1, {}, 0), neutral);
+  for (const extra of [{ eyeOpen: .5 }, { blinking: true }, { activeDrawing: true }, { smileProgress: .06 }]) {
+    assert.deepEqual(gaze(1, extra), neutral);
+  }
+  for (const extra of [{ authoredUpperLid: .2 }, { authoredEyeWide: .2 }, { trackingHasEyeOpen: true }]) {
+    assert.deepEqual(gaze(1, extra), { upperLid: 0, lidLift: 0, brow: -.1 });
+    assert.deepEqual(gaze(-1, extra), { upperLid: 0, lidLift: 0, brow: .14 });
+  }
+  for (const extra of [{ authoredBrow: -.2 }, { trackingHasBrow: true }]) {
+    assert.deepEqual(gaze(1, extra), { upperLid: .14, lidLift: 0, brow: 0 });
+  }
+  assert.ok(gaze(1, { eyeOpen: .51 }).upperLid < .001);
+  assert.ok(gaze(1, { eyeOpen: .9 }).upperLid > gaze(1, { eyeOpen: .7 }).upperLid);
+});
 
 test('static irises stay exact and a reopened eye settles separately from the other eye', () => {
   const state = createIrisSettle();
