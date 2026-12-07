@@ -11,6 +11,7 @@ import { advanceIrisSettle, createIrisSettle, type IrisSettle } from './irisSett
 import { createLookTargetController, type LookTargetState } from './lookTarget.mjs';
 import { mouthRestWeight, type MouthContour } from './mouthExpression.mjs';
 import { advanceOrganicIdle, createOrganicIdle } from './organicIdle';
+import { advanceActionLoop, createActionLoopState, setActionLoop, type ActionLoopState } from './actionLoop';
 
 type Tracking = Partial<TrackingInput> | null;
 type ConversationState = ReturnType<typeof createConversationState>;
@@ -29,6 +30,7 @@ export class ExtendedAvatarMotion {
   private stance = createExpressionStance();
   private fluid = createIdleFluid();
   private organic = createOrganicIdle();
+  private action = createActionLoopState();
   private iris = createIrisSettle();
   irisFrame?: ReturnType<typeof advanceIrisSettle>;
   private detail = createDetailState();
@@ -67,6 +69,14 @@ export class ExtendedAvatarMotion {
 
   resetOrganicIdle() {
     this.organic = createOrganicIdle();
+  }
+
+  setAction(id: string | null, speed?: number) {
+    return setActionLoop(this.action, id, speed);
+  }
+
+  advanceAction(dt: number, enabled: boolean, hasCustom: (id: string) => boolean) {
+    return advanceActionLoop(this.action, dt, enabled, hasCustom);
   }
 
   balance(target: PsdMotionParameters, tracking: Tracking, trackingWeight: number) {
@@ -170,6 +180,7 @@ export class ExtendedAvatarMotion {
 
   snapshot() {
     return { conversationState: { ...this.conversation }, voiceTail: this.voiceTail,
+      actionLoop: { ...this.action },
       speechArticulation: { ...this.speechArticulation },
       expressionReaction: structuredClone(this.reaction), irisSettle: structuredClone(this.iris), detailState: structuredClone(this.detail),
       expressionStance: structuredClone(this.stance), idleFluid: { ...this.fluid }, organicIdle: structuredClone(this.organic),
@@ -177,12 +188,14 @@ export class ExtendedAvatarMotion {
   }
 
   restore(state: { conversationState?: ConversationState; voiceTail?: number; expressionReaction?: ExpressionReaction;
+    actionLoop?: ActionLoopState;
     speechArticulation?: ReturnType<typeof createSpeechArticulation>;
     expressionStance?: ExpressionStance; idleFluid?: ReturnType<typeof createIdleFluid>;
     organicIdle?: ReturnType<typeof createOrganicIdle>;
     irisSettle?: IrisSettle; detailState?: DetailState; lookTargetState?: LookTargetState }) {
     this.lookTarget.restore(state.lookTargetState);
     this.conversation = { ...createConversationState(), ...state.conversationState };
+    this.action = state.actionLoop ? { ...state.actionLoop } : createActionLoopState();
     this.speechArticulation = state.speechArticulation ? { ...state.speechArticulation } : createSpeechArticulation();
     this.voiceTail = state.voiceTail ?? 0;
     if (state.expressionReaction) this.reaction = structuredClone(state.expressionReaction);

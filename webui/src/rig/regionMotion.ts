@@ -14,6 +14,7 @@ export interface MoveRegionsOptions {
   impulses?: ReadonlyMap<string, number>;
   hostMeshes?: ReadonlyMap<string, HostMeshSample>;
   actingLift?: number;
+  actionLift?: number;
   chainFlex?: number;
 }
 
@@ -419,8 +420,10 @@ function movePanel(b: RegionBindings[number], reference: Float32Array, base: Flo
   const gain = region.physics?.gain ?? (rigid ? .5 : 1);
   const gravityScale = region.physics?.gravity ?? 1;
   const actingLift = options?.actingLift ?? 0;
-  const secondary = b.extended || actingLift || state.motion
-    ? advancePanelMotion(b, b.extended ? frame?.y ?? rootY : actingLift, elapsed, strength > 0, rate, settling, options) : undefined;
+  const actionLift = options?.actionLift ?? 0;
+  const secondary = b.extended || actingLift || actionLift || state.motion
+    ? advancePanelMotion(b, (b.extended ? frame?.y ?? rootY : actingLift) + actionLift,
+      elapsed, strength > 0, rate, settling, options) : undefined;
   // Preserve the readable squash of tufts and bob of rigid pins after
   // damping their rebounds. Flexible ribbons and chains keep the softer travel.
   const reboundTravel = tuft || rigid ? 2.15 : 1;

@@ -9,6 +9,8 @@ export interface LiveSettings {
   parameters: Partial<PsdMotionParameters>; tuning: Partial<Anime25MotionTuning & { intensity: number }>;
 }
 export interface LiveState {
+  activeAction?: string | null;
+  actionSpeed?: number;
   activeExpression?: ExpressionId | null;
   cameraPreset?: CameraPreset | null;
   cameraView?: { x: number; y: number; scale: number } | null;

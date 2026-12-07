@@ -41,7 +41,7 @@ export function parseLayerOrder(value) {
 }
 export function parseLiveState(value) {
   if (!keysOnly(value, ['source', 'psd', 'input', 'weight', 'settings', 'layerOrder', 'voiceMouth', 'lookTarget',
-    'activeExpression', 'cameraPreset', 'cameraView'])) throw new Error('Invalid state');
+    'activeExpression', 'cameraPreset', 'cameraView', 'activeAction', 'actionSpeed'])) throw new Error('Invalid state');
   if (typeof value.source !== 'string' || !/^[a-zA-Z0-9_-]{8,80}$/.test(value.source)) throw new Error('Invalid source');
   if (typeof value.psd !== 'string' || !/^[a-zA-Z0-9_-]{1,1024}$/.test(value.psd)) throw new Error('Invalid PSD');
   const s = value.settings;
@@ -61,13 +61,18 @@ export function parseLiveState(value) {
   if (point != null && !keysOnly(point, ['x', 'y'])) throw new Error('Invalid look target');
   const activeExpression = value.activeExpression ?? null;
   if (activeExpression !== null && !isExpressionId(activeExpression)) throw new Error('Invalid expression');
+  const activeAction = value.activeAction ?? null;
+  if (activeAction !== null && (typeof activeAction !== 'string' || !/^[a-zA-Z0-9_-]{1,48}$/.test(activeAction))) {
+    throw new Error('Invalid action');
+  }
   const cameraPreset = value.cameraPreset ?? null;
   if (cameraPreset !== null && !['full', 'bust', 'face'].includes(cameraPreset)) throw new Error('Invalid camera framing');
   const view = value.cameraView;
   if (view != null && !keysOnly(view, ['x', 'y', 'scale'])) throw new Error('Invalid camera view');
   return {
     source: value.source, psd: value.psd, layerOrder: parseLayerOrder(value.layerOrder),
-    activeExpression, cameraPreset,
+    activeExpression, cameraPreset, activeAction,
+    actionSpeed: value.actionSpeed === undefined ? 1 : number(value.actionSpeed, .5, 2),
     cameraView: view == null ? null : { x: number(view.x, -2, 2), y: number(view.y, -2, 2), scale: number(view.scale, .5, 3) },
     lookTarget: point == null ? null : { x: number(point.x, -1, 1), y: number(point.y, -1, 1) },
     input: value.input === null ? null : numbers(value.input, trackingRanges),

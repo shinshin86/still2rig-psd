@@ -160,6 +160,8 @@
       #idle-preview { padding: 14px; gap: 10px; border: 1px solid #4c617b; border-radius: 12px; background: #1b2433; }
       #idle-heading { margin: 0; font-size: 16px; }
       #idle-preview .button-row { grid-template-columns: 1.3fr 1.1fr .8fr; }
+      #action-buttons { display: flex; flex-wrap: wrap; }
+      #action-buttons button { flex: 1 0 auto; min-height: 38px; padding: 7px 10px; }
       #idle-preview button { min-height: 44px; }
       .idle-sliders { display: grid; gap: 5px; padding-top: 6px; border-top: 1px solid #3f4d62; }
       .idle-sliders .tuning-item { grid-template-columns: 8em minmax(0, 1fr) 3.2em; align-items: center; gap: 9px; min-height: 30px; font-size: 12px; }
@@ -434,6 +436,21 @@
                 <output id="breath-scale-value" for="breath-scale">100%</output>
               </label>
             </div>
+          </section>
+          <section id="action-panel" class="field" aria-labelledby="action-heading" data-extended-only hidden>
+            <h2 id="action-heading">アクション</h2>
+            <p class="mode-note">立ち絵のまま、ぴょんぴょん跳ねたりリズムに合わせて動かせます。</p>
+            <div id="action-buttons" class="button-row" role="group" aria-label="アクションを選ぶ">
+              <button type="button" data-action="none" aria-pressed="true" disabled>なし</button>
+              <button type="button" data-action="hop" aria-pressed="false" disabled>ぴょんぴょん</button>
+              <button type="button" data-action="groove" aria-pressed="false" disabled>リズム</button>
+              <button type="button" data-action="wave" aria-pressed="false" disabled>てふり</button>
+            </div>
+            <label class="tuning-item" for="action-speed">
+              <span>動きの速さ</span>
+              <input id="action-speed" type="range" min="70" max="140" step="5" value="100" disabled />
+              <output id="action-speed-value" for="action-speed">100%</output>
+            </label>
           </section>
           <div class="quick-check">
             <div class="field-head"><span>一通りの動作チェック</span></div>

@@ -43,6 +43,8 @@ export const loadAvatar: typeof LoadAvatar = async (canvas, psd) => {
       return true;
     },
     triggerRegionImpulse: avatar.triggerRegionImpulse,
+    setAction: avatar.setAction,
+    getAvailableActions: avatar.getAvailableActions,
     setMotionStyle(settings) {
       for (const key of ['poseResponse', 'poseStrength', 'secondarySettling', 'expressiveMotion'] as const) {
         const value = settings[key];

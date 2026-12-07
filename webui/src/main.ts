@@ -12,6 +12,7 @@ import { createExpressionTransition } from './expressionTransition.mjs';
 import { installCameraControls } from './tracking/controls';
 import { detectAnime25RigFromBuffer, type Anime25RigResult } from './rig/anime25Rig';
 import { createAvatarRuntime, type AvatarRuntimeKind } from './rig/avatarRuntime';
+import { builtinActions } from './rig/actionLoop';
 import { isCameraPreset, type CameraPreset } from './rig/cameraFraming';
 import { installPointerLook } from './pointerLook';
 import {
@@ -178,6 +179,10 @@ const cameraPanel = requireElement<HTMLElement>('#camera-panel');
 const cameraActiveIndicator = requireElement<HTMLElement>('#camera-active-indicator');
 const motionCameraConflict = requireElement<HTMLElement>('#motion-camera-conflict');
 const motionPanel = requireElement<HTMLElement>('#motion-panel');
+const actionButtons = requireElement<HTMLElement>('#action-buttons');
+const actionSpeedInput = requireElement<HTMLInputElement>('#action-speed');
+const actionSpeedValue = requireElement<HTMLOutputElement>('#action-speed-value');
+let selectedAction = 'none', actionSpeed = 1;
 const layerEditPanel = requireElement<HTMLElement>('#layer-edit-panel');
 const layerEditorUnavailable = requireElement<HTMLElement>('#layer-editor-unavailable');
 const layerEditorContent = requireElement<HTMLElement>('#layer-editor-content');
@@ -1570,11 +1575,29 @@ function applyAvatarMotionMode(mode: QaMode): void {
     physics: mode !== 'static',
   };
   avatar.setMotionEnabled(true);
+  avatar.setActionPaused(mode === 'static');
   avatar.setIntensity(motionTuning.intensity);
   avatar.setMotionTuning(motionTuning);
   avatar.setMotionProfile(profile);
   avatar.setEyeOpen(autoBlinkEnabled ? null : eyeOpen);
   avatar.setMouthOpen(mouthOpen);
+}
+
+function refreshActionControls() {
+  const actions = avatar?.runtimeKind === 'extended' ? avatar.getAvailableActions() : builtinActions;
+  if (avatar?.runtimeKind === 'extended' && !actions.some(({ id }) => id === selectedAction)) selectedAction = 'none';
+  const disabled = !avatar || avatar.runtimeKind !== 'extended' || !api.ready;
+  actionButtons.replaceChildren(...actions.map(({ id, label }) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.action = id;
+    button.textContent = label;
+    button.disabled = disabled;
+    button.setAttribute('aria-pressed', String(id === selectedAction));
+    return button;
+  }));
+  actionSpeedInput.disabled = disabled;
+  avatar?.setAction(selectedAction, { speed: actionSpeed });
 }
 
 function syncRuntimeControls(kind: AvatarRuntimeKind): void {
@@ -1623,6 +1646,7 @@ function selectRuntime(kind: AvatarRuntimeKind): void {
   if (selectedExpressionId) next.setEyeExpressionTarget(expressionPresetValues(selectedExpressionId, avatarParts));
   next.setActiveExpression(selectedExpressionId ?? 'neutral');
   next.setAnimationState(pose);
+  refreshActionControls();
   setCameraConflicts(cameraActive);
   detailStatus.textContent = '';
   void livePublisher?.orderChanged();
@@ -1854,6 +1878,8 @@ async function activatePsd(
     return;
   }
   const previousAvatar = avatar;
+  const previousMode = currentMode;
+  const previousAction = options.editorRefresh ? previousAvatar?.getAnimationState() : undefined;
   setLookTarget(null);
   clearLayerFocus();
   cameraControls?.stop();
@@ -1861,6 +1887,8 @@ async function activatePsd(
   avatar = nextAvatar;
   avatar.setActiveExpression(selectedExpressionId ?? 'neutral');
   activeRig = detection.rig;
+  if (!builtinActions.some(({ id }) => id === selectedAction) &&
+      !activeRig.rigExtensions?.actions?.some(({ id }) => id === selectedAction)) selectedAction = 'none';
   syncRuntimeControls(kind);
   avatarParts = new Set(detection.summary.partsFound);
   stopExpressionTransition();
@@ -1896,9 +1924,14 @@ async function activatePsd(
     avatar.setMouthOpen(0);
   } else {
     // Start with the whole body moving so a new PSD is first seen alive.
-    selectMode('idle-physics');
+    selectMode(options.editorRefresh ? previousMode : 'idle-physics');
     api.setState(eyeOpen, mouthOpen);
   }
+  if (avatar.runtimeKind === 'extended' && previousAction?.actionLoop &&
+      (previousAction.actionLoop.activeId !== 'none' || previousAction.actionLoop.id !== 'none')) {
+    avatar.setAnimationState(previousAction);
+  }
+  refreshActionControls();
   syncControls();
   if (!options.editorRefresh) statusNode.textContent = '準備完了';
   reportNode.textContent = JSON.stringify({ summary: detection.summary, anchors: detection.rig.anchors }, null, 2);
@@ -2181,6 +2214,7 @@ function setAvatarControlsDisabled(disabled: boolean): void {
     ...cameraButtons, ...moodButtons,
     ...lookButtons, conversationToggle, detailToggle, saveDetail,
     ...modeButtons,
+    ...actionButtons.querySelectorAll<HTMLButtonElement>('button'), actionSpeedInput,
     ...presetButtons,
     ...document.querySelectorAll<HTMLButtonElement>('[data-expression-preset]'),
     ...Object.values(tuningInputs),
@@ -2259,6 +2293,23 @@ function setCameraConflicts(active: boolean): void {
 }
 
 function installEventListeners(): void {
+  actionButtons.addEventListener('click', event => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-action]');
+    if (!button || button.disabled || !avatar?.setAction(button.dataset.action!, { speed: actionSpeed })) return;
+    cancelDemo();
+    selectedAction = button.dataset.action!;
+    if (currentMode === 'static' && selectedAction !== 'none') selectMode('physics');
+    for (const item of actionButtons.querySelectorAll<HTMLButtonElement>('button')) {
+      item.setAttribute('aria-pressed', String(item === button));
+    }
+    void livePublisher?.orderChanged();
+  });
+  actionSpeedInput.addEventListener('input', () => {
+    actionSpeed = Number(actionSpeedInput.value) / 100;
+    actionSpeedValue.value = `${actionSpeedInput.value}%`;
+    avatar?.setAction(selectedAction, { speed: actionSpeed });
+    void livePublisher?.orderChanged();
+  });
   runtimeSelect.addEventListener('change', () => {
     try { selectRuntime(runtimeSelect.value === 'extended' ? 'extended' : 'original'); }
     catch {
@@ -2324,6 +2375,8 @@ function installEventListeners(): void {
     return activeGeneratedPsdId && avatar ? {
     psd: activeGeneratedPsdId, input: liveInput, weight: liveWeight, voiceMouth, lookTarget: liveLookTarget,
     activeExpression: selectedExpressionId ?? 'neutral',
+    activeAction: avatar.runtimeKind === 'extended' && selectedAction !== 'none' ? selectedAction : null,
+    actionSpeed,
     ...(avatar.runtimeKind === 'extended' ? {
       cameraPreset,
       cameraView: cameraPreset === null ? { x: viewOffsetX / canvas.width, y: viewOffsetY / canvas.height, scale: viewScale } : null,
