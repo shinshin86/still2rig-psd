@@ -313,6 +313,11 @@ function smooth(value: number): number {
   return t * t * (3 - 2 * t);
 }
 
+function softenIdleGain(gain: number, previousMaximum: number, extraTravel: number): number {
+  if (gain <= previousMaximum) return gain;
+  return previousMaximum + extraTravel * Math.tanh((gain - previousMaximum) / extraTravel);
+}
+
 function scalePose(value: number, strength: number): number {
   return strength <= 1 ? value * strength : value + (strength - 1) * value * (1 - Math.abs(value));
 }
@@ -1816,6 +1821,13 @@ function createRenderer(
     // Idle acting replaces the old random look targets and runs whenever the
     // idle motion is on.
     const actingIntensity = Math.max(locomotionIdle, randomIntensity * (1 - actionAmount));
+    // The global strength multiplies each automatic movement. Ease in the
+    // additional travel above the old combined maximum to keep joints covered.
+    const softenedScale = (scale: number) => motion && activeIntensity * scale > 2.25
+      ? softenIdleGain(activeIntensity * scale, 2.25, .25) / activeIntensity
+      : scale;
+    const idleHeadScale = softenedScale(motionTuning.idleHeadScale);
+    const idleScale = softenedScale(motionTuning.idleScale);
 
     // With idle acting on, the continuous sway is only a faint undertone;
     // the visible motion comes from held poses and quick eased moves.
@@ -1823,19 +1835,19 @@ function createRenderer(
     target.angleX +=
       sway *
       locomotionIdle *
-      motionTuning.idleHeadScale *
+      idleHeadScale *
       IDLE_SWAY_SCALE *
       (0.13 * Math.sin(time * 0.42) + 0.05 * Math.sin(time * 1.13));
     target.angleY +=
-      sway * locomotionIdle * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.08 * Math.sin(time * 0.31 + 1.7);
+      sway * locomotionIdle * idleHeadScale * IDLE_SWAY_SCALE * 0.08 * Math.sin(time * 0.31 + 1.7);
     target.angleZ +=
-      sway * locomotionIdle * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.07 * Math.sin(time * 0.23 + 0.5);
+      sway * locomotionIdle * idleHeadScale * IDLE_SWAY_SCALE * 0.07 * Math.sin(time * 0.23 + 0.5);
     if (!motion) {
       const idleBody = sway * idleIntensity * motionTuning.idleScale * Math.sin(time * .19 + 2.1);
       target.body += idleBody * (IDLE_SWAY_SCALE * .1);
     }
 
-    motion?.gaze(target, profile.parameters, trackingInput, idleIntensity * motionTuning.idleHeadScale, time);
+    motion?.gaze(target, profile.parameters, trackingInput, idleIntensity * idleHeadScale, time);
     if (actingIntensity > 0) {
       advanceIdleChoreography(idle, time, 1, Math.random, idleValues);
       randomTarget.ax = idleValues.ax;
@@ -1873,7 +1885,7 @@ function createRenderer(
       for (const key of idleKeys) {
         const eye = key === 'eyeX' || key === 'eyeY';
         const reserved = base[key] !== 0 || (looking && (eye || key === 'angleX' || key === 'angleY'));
-        const scale = actingIntensity * motionTuning.idleHeadScale * (1 - (eye ? .93 : .82) * mood);
+        const scale = actingIntensity * idleHeadScale * (1 - (eye ? .93 : .82) * mood);
         // Camera input is composed below and attenuates both idle sources.
         target[key] = reserved ? base[key] : clamp(target[key] +
           (base[key] + organic[idleAxes[key]] * scale - target[key]) * organicBlend, -1, 1);
@@ -1993,7 +2005,8 @@ function createRenderer(
     hairReach = 1 + .55 * lively * clamp(motionTuning.hairAmplitudeScale / 1.25, 0, 1.3);
     const liftTravel = 1 + .35 * lively;
     const acting = motion && reaction
-      ? motion.pose(params, profile.parameters, trackingInput, trackingWeight, voiceMouth, activeIntensity, reaction, dt, locomotionIdle, motionTuning, lively) : undefined;
+      ? motion.pose(params, profile.parameters, trackingInput, trackingWeight, voiceMouth, activeIntensity, reaction, dt, locomotionIdle,
+        { idleHeadScale, idleScale }, lively) : undefined;
     actingLift = (acting?.lift ?? 0) * Math.min(1.5, params.poseStrength) * liftTravel;
     phraseNod = acting?.nod ?? 0;
     if (canCue && actingBlink && acting?.endBlink && !actingBlink.pending && blinkT < 0) {
@@ -2042,9 +2055,16 @@ function createRenderer(
     const breath = motion ? breathingWave(time, params.expressiveMotion) : 0.5 + 0.5 * Math.sin(breathPhase);
     const breathHead = motion ? breathingWave(time, params.expressiveMotion, -.6) : 0.5 + 0.5 * Math.sin(breathPhase - 0.6);
     const breathScale = idleIntensity * motionTuning.breathScale * liftTravel;
-    const idleBodyScale = motion ? motionTuning.idleScale : 1;
-    params.breath = breathScale * breath * idleBodyScale - dragInertia.y * 0.22 * motionTuning.dragScale;
-    params.breathHead = breathScale * breathHead - dragInertia.y * 0.14 * motionTuning.dragScale;
+    const idleBodyScale = motion ? idleScale : 1;
+    let torsoBreath = breathScale * breath * idleBodyScale;
+    let headBreath = breathScale * breathHead;
+    // Breathing uses three strength controls for the torso and two for the head.
+    if (motion) {
+      torsoBreath = softenIdleGain(torsoBreath, 3.375 * liftTravel * breath, .25 * liftTravel * breath);
+      headBreath = softenIdleGain(headBreath, 2.25 * liftTravel * breathHead, .25 * liftTravel * breathHead);
+    }
+    params.breath = torsoBreath - dragInertia.y * 0.22 * motionTuning.dragScale;
+    params.breathHead = headBreath - dragInertia.y * 0.14 * motionTuning.dragScale;
     // Idle gestures and the slider lift the hands; each breath adds a trace.
     let idleArm = idleValues.arm * actingIntensity * idleBodyScale;
     if (organic) idleArm = base.armY || base.armPos || base.armFront ? 0
@@ -2511,11 +2531,11 @@ function createRenderer(
     },
     setMotionTuning(value: Partial<Anime25MotionTuning>) {
       motionTuning = {
-        idleScale: clamp(value.idleScale ?? motionTuning.idleScale, 0, 1.5),
+        idleScale: clamp(value.idleScale ?? motionTuning.idleScale, 0, 2),
         // Older callers set one idle scale for both the head and body.
-        idleHeadScale: clamp(value.idleHeadScale ?? value.idleScale ?? motionTuning.idleHeadScale, 0, 1.5),
-        breathScale: clamp(value.breathScale ?? motionTuning.breathScale, 0, 1.5),
-        hairWindScale: clamp(value.hairWindScale ?? motionTuning.hairWindScale, 0, 1.5),
+        idleHeadScale: clamp(value.idleHeadScale ?? value.idleScale ?? motionTuning.idleHeadScale, 0, 2),
+        breathScale: clamp(value.breathScale ?? motionTuning.breathScale, 0, 2),
+        hairWindScale: clamp(value.hairWindScale ?? motionTuning.hairWindScale, 0, 2),
         hairAmplitudeScale: clamp(
           value.hairAmplitudeScale ?? motionTuning.hairAmplitudeScale,
           0,
@@ -2526,7 +2546,7 @@ function createRenderer(
           0,
           1.2,
         ),
-        dragScale: clamp(value.dragScale ?? motionTuning.dragScale, 0, 1.5),
+        dragScale: clamp(value.dragScale ?? motionTuning.dragScale, 0, 2),
       };
     },
     getMotionTuning() {

@@ -18,7 +18,17 @@ test('live state bounds all permitted numbers and preserves separate settings', 
   input.settings.parameters.physAmp = 200; input.settings.tuning.intensity = 10;
   const parsed = parseLiveState(input);
   assert.equal(parsed.input.angleX, 1); assert.equal(parsed.input.eyeOpenL, 0); assert.equal(parsed.weight, 1);
-  assert.equal(parsed.settings.parameters.physAmp, 3); assert.equal(parsed.settings.tuning.intensity, 1.5);
+  assert.equal(parsed.settings.parameters.physAmp, 3); assert.equal(parsed.settings.tuning.intensity, 2);
+});
+test('the relay accepts motion tuning through 200 percent and keeps the hair softness limit', () => {
+  const keys = ['intensity', 'idleScale', 'idleHeadScale', 'breathScale', 'hairAmplitudeScale', 'hairWindScale', 'dragScale'];
+  for (const [value, limit] of [[-1, 0], [1.75, 1.75], [2, 2], [3, 2]]) {
+    const input = state();
+    input.settings.tuning = { ...Object.fromEntries(keys.map(key => [key, value])), hairSoftnessScale: 2 };
+    const tuning = parseLiveState(input).settings.tuning;
+    for (const key of keys) assert.equal(tuning[key], limit, key);
+    assert.equal(tuning.hairSoftnessScale, 1.2);
+  }
 });
 test('only normalized look coordinates are relayed; older senders have no target', () => {
   assert.equal(parseLiveState(state()).lookTarget, null);

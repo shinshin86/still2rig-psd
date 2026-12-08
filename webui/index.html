@@ -151,26 +151,25 @@
       #save-layer-edit { min-height: 48px; color: #0f1a22; background: #76ddff; border-color: #76ddff; font-size: 13px; font-weight: 800; }
       #save-layer-edit:disabled { color: #9ba7c0; background: #293143; border-color: #414b61; }
       body[data-comparison-view='original'] #preview-mode-badge { color: #2a1d08; background: #ffd27c; }
-      pre { display: none; }
-      .controls { display: grid; gap: 14px; }
       .field { display: grid; gap: 7px; margin: 0; }
       .field-head { display: flex; justify-content: space-between; align-items: center; color: #d8deed; font-size: 13px; }
-      .field output { color: #71dfff; font-variant-numeric: tabular-nums; }
-      #motion-panel { display: grid; gap: 14px; }
-      #idle-preview { padding: 14px; gap: 10px; border: 1px solid #4c617b; border-radius: 12px; background: #1b2433; }
-      #idle-heading { margin: 0; font-size: 16px; }
-      #idle-preview .button-row { grid-template-columns: 1.3fr 1.1fr .8fr; }
+      .field output, #motion-panel output { color: #71dfff; font-variant-numeric: tabular-nums; }
+      #motion-panel { display: grid; gap: 9px; }
+      .motion-card { display: grid; min-width: 0; gap: 7px; padding: 11px; border: 1px solid #495570; border-radius: 11px; background: #171e2b; }
+      .motion-card h2 { margin: 0; color: #edf3ff; font-size: 15px; }
+      .motion-card h3 { margin: 0; font-weight: 500; }
+      .motion-card .tuning-note { margin: 0; }
+      .motion-card .framing-buttons, .motion-card .mood-buttons { margin-top: 0; }
+      #idle-preview { padding-top: 4px; }
+      #idle-preview .button-row { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.1fr) minmax(0, .8fr); }
       #action-buttons { display: flex; flex-wrap: wrap; }
-      #action-buttons button { flex: 1 0 auto; min-height: 38px; padding: 7px 10px; }
-      #idle-preview button { min-height: 44px; }
-      .idle-sliders { display: grid; gap: 5px; padding-top: 6px; border-top: 1px solid #3f4d62; }
-      .idle-sliders .tuning-item { grid-template-columns: 8em minmax(0, 1fr) 3.2em; align-items: center; gap: 9px; min-height: 30px; font-size: 12px; }
-      .idle-sliders output { text-align: right; }
+      #action-buttons button { flex: 1 1 auto; min-height: 38px; max-width: 100%; overflow-wrap: anywhere; }
+      .compact-blink { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
       .quick-check { display: grid; gap: 8px; padding: 12px; border: 1px solid #46516a; border-radius: 11px; background: linear-gradient(135deg, rgb(60 84 118 / 35%), rgb(31 38 54 / 55%)); }
       .quick-check-copy { margin: 0; color: #aeb8d1; font-size: 11px; line-height: 1.45; }
       .toggle-control { padding: 11px; border: 1px solid #3f4960; border-radius: 11px; background: rgb(31 38 54 / 55%); }
       .toggle-row { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 11px; align-items: center; }
-      #blink-toggle { min-width: 76px; }
+      #blink-toggle { min-width: 46px; min-height: 30px; padding: 4px 7px; }
       .toggle-note { color: #8f9ab7; font-size: 11px; line-height: 1.45; }
       .visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
       input[type='range'] { width: 100%; accent-color: #72d9ff; }
@@ -184,13 +183,18 @@
       }
       .mode-note { margin: 0; color: #8f9ab7; font-size: 11px; line-height: 1.4; }
       .preset-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
-      .tuning-panel { padding: 11px; border: 1px solid #3f4960; border-radius: 11px; background: rgb(31 38 54 / 55%); }
-      .tuning-panel > .field-head { margin-bottom: 9px; }
-      .tuning-details { margin-top: 10px; border-top: 1px solid #3c4559; }
-      .tuning-details summary { padding: 10px 0 3px; color: #9ca8c1; font-size: 12px; font-weight: 650; cursor: pointer; }
-      .tuning-grid { display: grid; gap: 10px; padding-top: 9px; }
+      .tuning-grid { display: grid; gap: 4px; }
       .tuning-item { display: grid; gap: 5px; }
-      .tuning-item .field-head { font-size: 11px; }
+      #motion-panel .tuning-item:has(> input[type='range']) {
+        grid-template-columns: 8em minmax(0, 1fr) 3.5em; align-items: center; gap: 8px; min-height: 30px; font-size: 12px;
+      }
+      #motion-panel input[type='range'] { margin: 0; min-width: 0; }
+      #motion-panel .tuning-item output { text-align: right; }
+      #motion-panel > .advanced-panel > .advanced-content { padding-top: 10px; min-width: 0; }
+      #motion-tuning-details .advanced-content > .tuning-note, .motion-save .tuning-note { margin: 0; }
+      .motion-save { padding-top: 3px; }
+      #detail-motion-status:empty { display: none; }
+      #report { margin: 0; padding: 8px; border: 1px solid #3c4559; border-radius: 7px; max-height: 9rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
       .tuning-note { margin: 9px 0 0; color: #8f9ab7; font-size: 11px; line-height: 1.45; }
       #expression-remote label { font-size: 11px; font-weight: 400; }
       .request-steps { margin: 0; padding-left: 18px; color: #c4cde0; font-size: 11px; line-height: 1.55; }
@@ -266,7 +270,10 @@
         body[data-layer-processing='true'] .layer-processing-overlay { animation-duration: 1ms; }
         .layer-processing-spinner { animation-duration: 1.4s; }
       }
-      #motion-camera-conflict { margin: 14px 0 18px; }
+      @media (max-width: 390px) {
+        .motion-card .button-row button { padding-inline: 4px; font-size: 12px; }
+      }
+      #motion-camera-conflict { margin: 0; padding: 8px 10px; border: 1px solid #675b42; border-radius: 8px; color: #f2ddb0; }
       .camera-controls { display: grid; gap: 10px; margin: 0 0 18px; padding: 14px; border: 1px solid var(--border, #d4d4da); border-radius: 12px; min-width: 0; }
       .camera-controls h3, .camera-controls p { margin: 0; }
       .camera-controls button { white-space: normal; overflow-wrap: anywhere; min-height: 44px; }
@@ -275,11 +282,8 @@
       .pointer-check, .camera-check { display: flex; align-items: center; gap: 8px; font-size: 13px; min-height: 32px; }
       .camera-controls video { width: 100%; max-width: 240px; border-radius: 8px; justify-self: center; }
       .camera-controls [hidden] { display: none; }
-      .expression-panel { margin: 14px 0; padding: 12px; border: 1px solid #495570; border-radius: 10px; background: #171e2b; }
-      .expression-panel h3 { margin: 0 0 10px; font-size: 13px; }
       .expression-buttons { display: flex; flex-wrap: wrap; gap: 7px; }
       .expression-option { display: flex; flex: 1 0 28%; flex-direction: column; gap: 4px; }
-      .expression-unavailable { color: #bbc5d8; font-size: 11px; line-height: 1.4; }
       .expression-buttons button { position:relative; flex:1 0 28%; min-height:36px; padding-right:21px; }
       .expression-shortcut { position:absolute; top:3px; right:4px; padding:1px 3px; border:1px solid currentColor; border-radius:3px; font:10px/1.1 ui-monospace, monospace; opacity:.7; }
       .expression-buttons button[aria-pressed="true"] { border-color: #7de1ff; background: #284858; color: #e9fbff; }
@@ -380,232 +384,248 @@
             <button id="camera-tab" type="button" role="tab" aria-selected="false" aria-controls="camera-panel" disabled>カメラで動かす<span id="camera-active-indicator" class="camera-active-indicator" aria-hidden="true" hidden></span></button>
           </div>
           <section id="motion-panel" role="tabpanel" aria-labelledby="motion-tab">
-          <div class="field">
-            <label class="field-head" for="avatar-runtime">動きの方式</label>
-            <select id="avatar-runtime" disabled>
-              <option value="extended" selected>Still2Rig PSD Runtime</option>
-              <option value="original">従来版（アニメ2.5Dリグ）</option>
-            </select>
-            <label class="pointer-check" data-extended-only hidden><input id="pointer-look" type="checkbox"> プレビューでポインターを目で追う</label>
-          </div>
-          <p id="motion-camera-conflict" class="tuning-note" role="status" hidden></p>
-          <div class="field">
-            <label class="field-head" for="zoom-control"><span>アバターの拡大縮小</span><output id="zoom-value">90%</output></label>
-            <div class="zoom-row">
-              <input id="zoom-control" type="range" min="50" max="300" step="1" value="90" />
-              <button id="view-reset" type="button">位置と倍率をリセット</button>
-            </div>
-            <div class="button-row framing-buttons" role="group" aria-label="映す範囲" data-extended-only hidden>
-              <button type="button" data-camera-preset="full" aria-pressed="true" disabled>全身</button>
-              <button type="button" data-camera-preset="bust" aria-pressed="false" disabled>バストアップ</button>
-              <button type="button" data-camera-preset="face" aria-pressed="false" disabled>顔アップ</button>
-            </div>
-          </div>
-          <section id="idle-preview" class="field" aria-labelledby="idle-heading">
-            <h2 id="idle-heading">待機モーション</h2>
-            <div class="button-row" role="group" aria-labelledby="idle-heading">
-              <button type="button" data-mode="idle-physics" aria-pressed="true">全身を動かす</button>
-              <button type="button" data-mode="physics" aria-pressed="false" aria-describedby="hair-preview-note">髪を揺らす</button>
-              <button type="button" data-mode="static" aria-pressed="false">止める</button>
-            </div>
-            <p id="hair-preview-note" class="mode-note" hidden></p>
-            <p class="mode-note">再生中もバーを動かして揺れ幅を調整できます。</p>
-            <div class="idle-sliders">
-              <label class="tuning-item" for="hair-amplitude-scale">
-                <span>髪の揺れ幅</span>
-                <input id="hair-amplitude-scale" type="range" min="0" max="200" step="5" value="100" aria-describedby="hair-preview-note" />
-                <output id="hair-amplitude-scale-value" for="hair-amplitude-scale">100%</output>
-              </label>
-              <details class="advanced-panel" data-extended-only hidden>
-                <summary>髪の周期と余韻</summary>
-                <div class="parameter-grid" id="hair-timing-controls"></div>
-              </details>
-              <label class="tuning-item" for="idle-scale">
-                <span>体の揺れ幅</span>
-                <input id="idle-scale" type="range" min="0" max="150" step="5" value="100" />
-                <output id="idle-scale-value" for="idle-scale">100%</output>
-              </label>
-              <label class="tuning-item" for="idle-head-scale">
-                <span>顔の向きの変化</span>
-                <input id="idle-head-scale" type="range" min="0" max="150" step="5" value="100" />
-                <output id="idle-head-scale-value" for="idle-head-scale">100%</output>
-              </label>
-              <label class="tuning-item" for="breath-scale">
-                <span>呼吸の大きさ</span>
-                <input id="breath-scale" type="range" min="0" max="150" step="5" value="100" />
-                <output id="breath-scale-value" for="breath-scale">100%</output>
-              </label>
-            </div>
-          </section>
-          <section id="action-panel" class="field" aria-labelledby="action-heading" data-extended-only hidden>
-            <h2 id="action-heading">アクション</h2>
-            <p class="mode-note">立ち絵のまま、ぴょんぴょん跳ねたりリズムに合わせて動かせます。</p>
-            <div id="action-buttons" class="button-row" role="group" aria-label="アクションを選ぶ">
-              <button type="button" data-action="none" aria-pressed="true" disabled>なし</button>
-              <button type="button" data-action="hop" aria-pressed="false" disabled>ぴょんぴょん</button>
-              <button type="button" data-action="groove" aria-pressed="false" disabled>リズム</button>
-              <button type="button" data-action="wave" aria-pressed="false" disabled>てふり</button>
-            </div>
-            <label class="tuning-item" for="action-speed">
-              <span>動きの速さ</span>
-              <input id="action-speed" type="range" min="70" max="140" step="5" value="100" disabled />
-              <output id="action-speed-value" for="action-speed">100%</output>
-            </label>
-          </section>
-          <div class="quick-check">
-            <div class="field-head"><span>一通りの動作チェック</span></div>
-            <p class="quick-check-copy">口・まばたき・全身の動きを順に再生します。揺らせる髪があれば、髪の動きも確認できます。</p>
-            <div class="demo-row">
-              <button id="demo-start" type="button">動きを自動チェック</button>
-              <button id="demo-stop" type="button" hidden>チェックを中止</button>
-            </div>
-          </div>
-          <div class="controls" aria-label="リグ操作パネル">
-          <div class="field">
-            <label class="field-head" for="eye-control"><span>目の開閉</span><output id="eye-value">100%</output></label>
-            <input id="eye-control" type="range" min="0" max="100" value="100" />
-          </div>
-          <div class="field toggle-control">
-            <div class="field-head"><span>自動まばたき</span><output id="blink-value">ON</output></div>
-            <div class="toggle-row">
-              <button id="blink-toggle" type="button" aria-label="自動まばたき" aria-pressed="true">ON</button>
-              <span class="toggle-note">待機モーションを止めても、まばたきは続きます。</span>
-            </div>
-          </div>
-          <div class="field">
-            <label class="field-head" for="mouth-control"><span>口の開閉</span><output id="mouth-value">0%</output></label>
-            <input id="mouth-control" type="range" min="0" max="100" value="0" />
-          </div>
-          <section class="expression-panel" aria-labelledby="expression-heading">
-            <h3 id="expression-heading">表情</h3>
-            <div id="expression-buttons" class="expression-buttons" role="group" aria-label="表情を選ぶ"></div>
-            <div class="button-row mood-buttons" role="group" aria-label="顔の影と光" data-extended-only hidden>
-              <button type="button" data-mood-effect="foreheadShadow" aria-pressed="false" disabled>額の影</button>
-              <button type="button" data-mood-effect="eyeDim" aria-pressed="false" disabled>暗い瞳</button>
-            </div>
-            <p id="expression-status" class="tuning-note" role="status">いつもの顔</p>
-            <p id="expression-add-hint" class="tuning-note" hidden>足りない絵は<a href="#expression-request-control">「表情の絵を作ってもらう」</a>から依頼できます。</p>
-            <p class="tuning-note">数字キー1〜9でも切り替えられます。選んだあと「細かい設定」で調整できます。</p>
-            <details id="expression-remote" class="advanced-panel">
-              <summary>他のアプリから切り替える</summary>
-              <div class="advanced-content">
-                <p class="tuning-note">OBSなど他のアプリを操作中でも、Stream Deck やショートカットから表情を切り替えられます。この画面は開いたままにしてください。</p>
-                <label class="tuning-item" for="expression-remote-url">送り先URL
-                  <input id="expression-remote-url" type="text" readonly aria-label="表情の送り先URL" />
-                </label>
-                <button id="expression-remote-copy-url" type="button">URLをコピー</button>
-                <p class="tuning-note">合言葉: <span aria-label="合言葉は非表示">••••••••</span></p>
-                <button id="expression-remote-copy-secret" type="button">合言葉をコピー</button>
-                <button id="expression-remote-rotate" type="button">合言葉を作り直す</button>
-                <p class="tuning-note">作り直すと、前に設定したショートカットは使えなくなります。</p>
-                <p id="expression-remote-status" class="tuning-note" role="status" aria-live="polite"></p>
+            <p id="motion-camera-conflict" class="tuning-note" role="status" hidden></p>
+            <section class="motion-card expression-panel" aria-labelledby="expression-heading">
+              <h2 id="expression-heading">表情</h2>
+              <div id="expression-buttons" class="expression-buttons" role="group" aria-label="表情を選ぶ"></div>
+              <div class="button-row mood-buttons" role="group" aria-label="顔の影と光" data-extended-only hidden>
+                <button type="button" data-mood-effect="foreheadShadow" aria-pressed="false" disabled>額の影</button>
+                <button type="button" data-mood-effect="eyeDim" aria-pressed="false" disabled>暗い瞳</button>
               </div>
-            </details>
-          </section>
-          <details id="expression-request-control" class="advanced-panel" hidden>
-            <summary>表情の絵を作ってもらう</summary>
-            <div class="advanced-content">
-              <p id="expression-request-summary" class="tuning-note"></p>
-              <div id="expression-request-body">
-                <details id="expression-choices-control" class="advanced-panel">
-                  <summary id="expression-choices-summary">作ってもらう表情</summary>
-                  <div class="advanced-content">
-                <fieldset id="expression-choices" style="display:grid;gap:8px;margin:0;padding:10px;border:1px solid #495570;border-radius:8px">
-                  <legend>作ってもらう表情</legend>
-                </fieldset>
-                <p class="tuning-note">同じ絵を使う表情も一緒に変わります。たとえば笑い目は、笑顔とウィンクで共通です。怒りマークは「細かい設定」で付けられます。</p>
-                  </div>
-                </details>
-                <div class="field-head"><span>依頼する相手</span></div>
-                <div class="request-recipient" role="group" aria-label="依頼する相手">
-                  <button type="button" data-recipient="codex" aria-pressed="true">Codex</button>
-                  <button type="button" data-recipient="claude" aria-pressed="false">Claude Code</button>
+              <p id="expression-status" class="tuning-note" role="status">いつもの顔</p>
+              <p id="expression-unavailable-note" class="tuning-note" hidden>選べない表情は、対応する絵がありません。</p>
+              <p id="expression-add-hint" class="tuning-note" hidden>足りない絵は<a href="#expression-request-control">「表情の絵を作ってもらう」</a>から依頼できます。</p>
+              <p class="tuning-note">数字キー1〜9でも切り替えられます。</p>
+              <details id="expression-remote" class="advanced-panel">
+                <summary>他のアプリから切り替える</summary>
+                <div class="advanced-content">
+                  <p class="tuning-note">OBSなど他のアプリを操作中でも、Stream Deck やショートカットから表情を切り替えられます。この画面は開いたままにしてください。</p>
+                  <label class="tuning-item" for="expression-remote-url">送り先URL
+                    <input id="expression-remote-url" type="text" readonly aria-label="表情の送り先URL" />
+                  </label>
+                  <button id="expression-remote-copy-url" type="button">URLをコピー</button>
+                  <p class="tuning-note">合言葉: <span aria-label="合言葉は非表示">••••••••</span></p>
+                  <button id="expression-remote-copy-secret" type="button">合言葉をコピー</button>
+                  <button id="expression-remote-rotate" type="button">合言葉を作り直す</button>
+                  <p class="tuning-note">作り直すと、前に設定したショートカットは使えなくなります。</p>
+                  <p id="expression-remote-status" class="tuning-note" role="status" aria-live="polite"></p>
                 </div>
-                <ol class="request-steps" data-recipient-steps="codex">
-                  <li>下のボタンで依頼文をコピーします。</li>
-                  <li>このフォルダで開いたCodexに貼り付けて送ります。選んだ表情の絵をまとめて作り、確認できた絵をPSDに組み込みます。</li>
-                  <li>終わったら完成した表情の一覧が届きます。「一覧を更新」でPSDを開き直し、表情ボタンで確認できます。</li>
-                  <li>気になる表情があれば「作り直す」を選び、希望を書いてもう一度依頼できます。</li>
-                </ol>
-                <ol class="request-steps" data-recipient-steps="claude" hidden>
-                  <li>下のボタンで依頼文をコピーします。</li>
-                  <li>このフォルダで開いたClaude Codeに貼り付けて送ります。Claude Codeは絵を描けないため、画像生成に渡すファイルと保存先を案内してくれます。</li>
-                  <li>案内に沿って、利用する画像生成サービスを自分で選び、各絵を1枚ずつ作って指定された場所に保存します。</li>
-                  <li>保存したと伝えると、まとめて確認し、使える絵をPSDに組み込みます。作り直しが必要な絵は案内されます。</li>
-                  <li>終わったらPSDを開き直して確認します。気になる表情は「作り直す」からもう一度依頼できます。</li>
-                </ol>
-                <p id="expression-request-disclosure" class="request-disclosure">顔の画像がCodexの画像生成に送られます。依頼文をコピーすると、送信に同意したものとして依頼文に書き込まれます。</p>
-                <button id="expression-request-copy" type="button">依頼文をコピー</button>
-                <p id="expression-request-status" class="source-note" role="status" aria-live="polite"></p>
+              </details>
+              <details id="expression-request-control" class="advanced-panel" hidden>
+                <summary>表情の絵を作ってもらう</summary>
+                <div class="advanced-content">
+                  <p id="expression-request-summary" class="tuning-note"></p>
+                  <div id="expression-request-body">
+                    <details id="expression-choices-control" class="advanced-panel">
+                      <summary id="expression-choices-summary">作ってもらう表情</summary>
+                      <div class="advanced-content">
+                        <fieldset id="expression-choices" style="display:grid;gap:8px;margin:0;padding:10px;border:1px solid #495570;border-radius:8px">
+                          <legend>作ってもらう表情</legend>
+                        </fieldset>
+                        <p class="tuning-note">同じ絵を使う表情も一緒に変わります。たとえば笑い目は、笑顔とウィンクで共通です。怒りマークは「細かい設定」で付けられます。</p>
+                      </div>
+                    </details>
+                    <div class="field-head"><span>依頼する相手</span></div>
+                    <div class="request-recipient" role="group" aria-label="依頼する相手">
+                      <button type="button" data-recipient="codex" aria-pressed="true">Codex</button>
+                      <button type="button" data-recipient="claude" aria-pressed="false">Claude Code</button>
+                    </div>
+                    <ol class="request-steps" data-recipient-steps="codex">
+                      <li>下のボタンで依頼文をコピーします。</li>
+                      <li>このフォルダで開いたCodexに貼り付けて送ります。選んだ表情の絵をまとめて作り、確認できた絵をPSDに組み込みます。</li>
+                      <li>終わったら完成した表情の一覧が届きます。「一覧を更新」でPSDを開き直し、表情ボタンで確認できます。</li>
+                      <li>気になる表情があれば「作り直す」を選び、希望を書いてもう一度依頼できます。</li>
+                    </ol>
+                    <ol class="request-steps" data-recipient-steps="claude" hidden>
+                      <li>下のボタンで依頼文をコピーします。</li>
+                      <li>このフォルダで開いたClaude Codeに貼り付けて送ります。Claude Codeは絵を描けないため、画像生成に渡すファイルと保存先を案内してくれます。</li>
+                      <li>案内に沿って、利用する画像生成サービスを自分で選び、各絵を1枚ずつ作って指定された場所に保存します。</li>
+                      <li>保存したと伝えると、まとめて確認し、使える絵をPSDに組み込みます。作り直しが必要な絵は案内されます。</li>
+                      <li>終わったらPSDを開き直して確認します。気になる表情は「作り直す」からもう一度依頼できます。</li>
+                    </ol>
+                    <p id="expression-request-disclosure" class="request-disclosure">顔の画像がCodexの画像生成に送られます。依頼文をコピーすると、送信に同意したものとして依頼文に書き込まれます。</p>
+                    <button id="expression-request-copy" type="button">依頼文をコピー</button>
+                    <p id="expression-request-status" class="source-note" role="status" aria-live="polite"></p>
+                  </div>
+                </div>
+              </details>
+            </section>
+            <section id="action-panel" class="motion-card" aria-labelledby="action-heading" data-extended-only hidden>
+              <h2 id="action-heading">アクション</h2>
+              <p class="mode-note">立ち絵のまま、ぴょんぴょん跳ねたりリズムに合わせて動かせます。</p>
+              <div id="action-buttons" class="button-row" role="group" aria-label="アクションを選ぶ">
+                <button type="button" data-action="none" aria-pressed="true" disabled>なし</button>
+                <button type="button" data-action="hop" aria-pressed="false" disabled>ぴょんぴょん</button>
+                <button type="button" data-action="groove" aria-pressed="false" disabled>リズム</button>
+                <button type="button" data-action="wave" aria-pressed="false" disabled>てふり</button>
               </div>
-            </div>
-          </details>
-          <div class="field toggle-control" data-extended-only hidden>
-            <div class="field-head">会話に合わせた仕草</div>
-            <div class="toggle-row">
-              <button id="conversation-motion-toggle" type="button" aria-label="会話に合わせた仕草" aria-pressed="false">OFF</button>
-              <span class="toggle-note">視線に少し遅れて肩が向き、話し始めに軽くうなずきます。口の描き分けがあれば、カメラで口を横に広げたりすぼめたりして使えます。</span>
-            </div>
-            <div class="button-row" role="group" aria-label="視線の向き">
-              <button type="button" data-look="-1">左を見る</button>
-              <button type="button" data-look="0">正面を見る</button>
-              <button type="button" data-look="1">右を見る</button>
-            </div>
-          </div>
-          <div class="field toggle-control" data-extended-only hidden>
-            <div class="field-head">髪・服・体の細かな揺れ（試作）</div>
-            <div class="toggle-row">
-              <button id="detail-motion-toggle" type="button" aria-label="髪・服・体の細かな揺れ" aria-pressed="false">OFF</button>
-              <span class="toggle-note">「全身を動かす」で、体に合わせて髪や衣服が揺れます。「細かい設定」で部位ごとに強さを調整できます。</span>
-            </div>
-          </div>
-          <div class="field tuning-panel">
-            <div class="field-head"><span>動きの強さ</span><output id="tuning-preset-value">標準</output></div>
-            <div class="preset-row" aria-label="モーションプリセット">
-              <button type="button" data-motion-preset="calm" aria-pressed="false">おだやか</button>
-              <button type="button" data-motion-preset="standard" aria-pressed="true">標準</button>
-              <button type="button" data-motion-preset="active" aria-pressed="false">よく動く</button>
-            </div>
-            <details class="tuning-details">
-              <summary>動きの強さを細かく調整</summary>
-              <div class="tuning-grid">
-                <label class="tuning-item" for="motion-intensity">
-                  <span class="field-head"><span>全体の強度</span><output id="motion-intensity-value">100%</output></span>
-                  <input id="motion-intensity" type="range" min="0" max="150" step="5" value="100" />
-                </label>
-                <label class="tuning-item" for="hair-wind-scale">
-                  <span class="field-head"><span>髪に当たる風</span><output id="hair-wind-scale-value">100%</output></span>
-                  <input id="hair-wind-scale" type="range" min="0" max="150" step="5" value="100" />
-                </label>
-                <label class="tuning-item" for="hair-softness-scale">
-                  <span class="field-head"><span>髪の柔らかさ</span><output id="hair-softness-scale-value">100%</output></span>
-                  <input id="hair-softness-scale" type="range" min="0" max="120" step="5" value="100" />
-                </label>
-                <label class="tuning-item" for="drag-scale">
-                  <span class="field-head"><span>移動時の慣性</span><output id="drag-scale-value">100%</output></span>
-                  <input id="drag-scale" type="range" min="0" max="150" step="5" value="100" />
-                </label>
+              <label class="tuning-item" for="action-speed">
+                <span>動きの速さ</span>
+                <input id="action-speed" type="range" min="70" max="140" step="5" value="100" disabled />
+                <output id="action-speed-value" for="action-speed">100%</output>
+              </label>
+            </section>
+            <section class="motion-card" aria-labelledby="playback-heading">
+              <h2 id="playback-heading">動きの強さ・再生</h2>
+              <div class="field-head"><span>動きの強さ</span><output id="tuning-preset-value">標準</output></div>
+              <div class="preset-row" role="group" aria-label="動きの強さ">
+                <button type="button" data-motion-preset="calm" aria-pressed="false">おだやか</button>
+                <button type="button" data-motion-preset="standard" aria-pressed="true">標準</button>
+                <button type="button" data-motion-preset="active" aria-pressed="false">よく動く</button>
+              </div>
+              <section id="idle-preview" class="field" aria-labelledby="idle-heading">
+                <h3 id="idle-heading" class="field-head">待機中の動き</h3>
+                <div class="button-row" role="group" aria-labelledby="idle-heading">
+                  <button type="button" data-mode="idle-physics" aria-pressed="true">全身を動かす</button>
+                  <button type="button" data-mode="physics" aria-pressed="false" aria-describedby="hair-preview-note">髪を揺らす</button>
+                  <button type="button" data-mode="static" aria-pressed="false">止める</button>
+                </div>
+                <p id="hair-preview-note" class="mode-note" hidden></p>
+              </section>
+              <div class="field compact-blink">
+                <div class="field-head"><span>自動まばたき</span></div>
+                <div class="toggle-row">
+                  <button id="blink-toggle" type="button" aria-label="自動まばたき" aria-pressed="true">ON</button>
+                  <output id="blink-value" class="visually-hidden">ON</output>
+                  <span class="toggle-note">動きを止めても、まばたきは続きます。</span>
+                </div>
+              </div>
+            </section>
+            <section class="motion-card" aria-labelledby="framing-heading">
+              <h2 id="framing-heading">映す範囲</h2>
+              <div class="button-row framing-buttons" role="group" aria-label="映す範囲" data-extended-only hidden>
+                <button type="button" data-camera-preset="full" aria-pressed="true" disabled>全身</button>
+                <button type="button" data-camera-preset="bust" aria-pressed="false" disabled>バストアップ</button>
+                <button type="button" data-camera-preset="face" aria-pressed="false" disabled>顔アップ</button>
+              </div>
+              <label class="field-head" for="zoom-control"><span>拡大縮小</span><output id="zoom-value">90%</output></label>
+              <div class="zoom-row">
+                <input id="zoom-control" type="range" min="50" max="300" step="1" value="90" />
+                <button id="view-reset" type="button">位置と倍率をリセット</button>
+              </div>
+              <label class="pointer-check" data-extended-only hidden><input id="pointer-look" type="checkbox"> ポインターを目で追う</label>
+            </section>
+            <details id="motion-tuning-details" class="advanced-panel">
+              <summary>揺れと動きを調整</summary>
+              <div class="advanced-content">
+                <p class="tuning-note">0%にするとその動きを止められます。</p>
+                <div class="tuning-grid">
+                  <label class="tuning-item" for="motion-intensity">
+                    <span>全体の強度</span>
+                    <input id="motion-intensity" type="range" min="0" max="200" step="5" value="100" />
+                    <output id="motion-intensity-value">100%</output>
+                  </label>
+                  <label class="tuning-item" for="idle-scale">
+                    <span>体の揺れ幅</span>
+                    <input id="idle-scale" type="range" min="0" max="200" step="5" value="100" />
+                    <output id="idle-scale-value" for="idle-scale">100%</output>
+                  </label>
+                  <label class="tuning-item" for="idle-head-scale">
+                    <span>顔の向きの変化</span>
+                    <input id="idle-head-scale" type="range" min="0" max="200" step="5" value="100" />
+                    <output id="idle-head-scale-value" for="idle-head-scale">100%</output>
+                  </label>
+                  <label class="tuning-item" for="breath-scale">
+                    <span>呼吸の大きさ</span>
+                    <input id="breath-scale" type="range" min="0" max="200" step="5" value="100" />
+                    <output id="breath-scale-value" for="breath-scale">100%</output>
+                  </label>
+                  <label class="tuning-item" for="hair-amplitude-scale">
+                    <span>髪の揺れ幅</span>
+                    <input id="hair-amplitude-scale" type="range" min="0" max="200" step="5" value="100" aria-describedby="hair-preview-note" />
+                    <output id="hair-amplitude-scale-value" for="hair-amplitude-scale">100%</output>
+                  </label>
+                  <label class="tuning-item" for="hair-wind-scale">
+                    <span>髪に当たる風</span>
+                    <input id="hair-wind-scale" type="range" min="0" max="200" step="5" value="100" />
+                    <output id="hair-wind-scale-value">100%</output>
+                  </label>
+                  <label class="tuning-item" for="hair-softness-scale">
+                    <span>髪の柔らかさ</span>
+                    <input id="hair-softness-scale" type="range" min="0" max="120" step="5" value="100" />
+                    <output id="hair-softness-scale-value">100%</output>
+                  </label>
+                  <label class="tuning-item" for="drag-scale">
+                    <span>移動時の慣性</span>
+                    <input id="drag-scale" type="range" min="0" max="200" step="5" value="100" />
+                    <output id="drag-scale-value">100%</output>
+                  </label>
+                </div>
+                <details class="advanced-panel" data-extended-only hidden>
+                  <summary>髪の周期と余韻</summary>
+                  <div class="parameter-grid" id="hair-timing-controls"></div>
+                </details>
+                <div class="field toggle-control" data-extended-only hidden>
+                  <div class="field-head">会話に合わせた仕草</div>
+                  <div class="toggle-row">
+                    <button id="conversation-motion-toggle" type="button" aria-label="会話に合わせた仕草" aria-pressed="false">OFF</button>
+                    <span class="toggle-note">視線に少し遅れて肩が向き、話し始めに軽くうなずきます。口の描き分けがあれば、カメラで口を横に広げたりすぼめたりして使えます。</span>
+                  </div>
+                </div>
+                <div class="field toggle-control" data-extended-only hidden>
+                  <div class="field-head">髪・服・小物の細かな揺れ</div>
+                  <div class="toggle-row">
+                    <button id="detail-motion-toggle" type="button" aria-label="髪・服・小物の細かな揺れ" aria-pressed="false">OFF</button>
+                    <span class="toggle-note">「全身を動かす」で、体に合わせて髪や衣服が揺れます。「細かい設定」で部位ごとに強さを調整できます。</span>
+                  </div>
+                </div>
               </div>
             </details>
-            <p class="tuning-note">プリセットを選んだあと、必要な項目だけ微調整できます。0%でその成分を止められます。</p>
-          </div>
-          <details id="advanced-parameters" class="advanced-panel">
-            <summary><span>細かい設定</span><span id="advanced-count" class="parameter-count"></span></summary>
-            <div class="advanced-content">
-              <div class="advanced-intro">
-                <p>顔や体の向き、目・口・髪の動き方を項目ごとに調整できます。目と口の開閉は上の操作が優先されます。</p>
-                <button id="advanced-reset" type="button">最初の値に戻す</button>
+            <details id="manual-check-details" class="advanced-panel">
+              <summary>目・口・動作の手動チェック</summary>
+              <div class="advanced-content">
+                <div class="field">
+                  <label class="field-head" for="eye-control"><span>目の開閉</span><output id="eye-value">100%</output></label>
+                  <input id="eye-control" type="range" min="0" max="100" value="100" />
+                </div>
+                <div class="field">
+                  <label class="field-head" for="mouth-control"><span>口の開閉</span><output id="mouth-value">0%</output></label>
+                  <input id="mouth-control" type="range" min="0" max="100" value="0" />
+                </div>
+                <div class="field" data-extended-only hidden>
+                  <div class="field-head">視線の向き</div>
+                  <div class="button-row" role="group" aria-label="視線の向き">
+                    <button type="button" data-look="-1">左を見る</button>
+                    <button type="button" data-look="0">正面を見る</button>
+                    <button type="button" data-look="1">右を見る</button>
+                  </div>
+                </div>
+                <div class="quick-check">
+                  <div class="field-head"><span>一通りの動作チェック</span></div>
+                  <p class="quick-check-copy">口・まばたき・全身・髪の動きを順に確認します。</p>
+                  <div class="demo-row">
+                    <button id="demo-start" type="button">動きを自動チェック</button>
+                    <button id="demo-stop" type="button" hidden>チェックを中止</button>
+                  </div>
+                </div>
               </div>
-              <div id="advanced-parameter-groups"></div>
-            </div>
-          </details>
-          <div class="field">
-            <button id="save-detail-motion" type="button">このPSDの動きの設定を保存</button>
-            <span class="tuning-note">動きの方式、キャラクターの動き方、重心、会話の仕草、髪や服の揺れを、このブラウザに保存します。</span>
-            <span id="detail-motion-status" class="tuning-note" role="status"></span>
-          </div>
-          </div>
-          <pre id="report"></pre>
+            </details>
+            <details id="advanced-parameters" class="advanced-panel">
+              <summary><span>細かい設定</span><span id="advanced-count" class="parameter-count"></span></summary>
+              <div class="advanced-content">
+                <div class="advanced-intro">
+                  <p>顔や体の向き、目・口・髪の動き方を項目ごとに調整できます。目と口は「目・口・動作の手動チェック」の開閉が優先されます。</p>
+                  <button id="advanced-reset" type="button">最初の値に戻す</button>
+                </div>
+                <div id="advanced-parameter-groups"></div>
+              </div>
+            </details>
+            <details id="runtime-compat-details" class="advanced-panel">
+              <summary>動きの方式・診断情報</summary>
+              <div class="advanced-content">
+                <label class="field-head" for="avatar-runtime">動きの方式</label>
+                <select id="avatar-runtime" disabled>
+                  <option value="extended" selected>標準（なめらかな動き）</option>
+                  <option value="original">従来版（基本の動き）</option>
+                </select>
+                <pre id="report" aria-label="PSDの診断情報"></pre>
+              </div>
+            </details>
+            <footer class="field motion-save">
+              <button id="save-detail-motion" type="button">このPSDの動きの設定を保存</button>
+              <span class="tuning-note">動きの方式と「細かい設定」の値を、このブラウザに保存します。</span>
+              <span id="detail-motion-status" class="tuning-note" role="status"></span>
+            </footer>
           </section>
 
           <section id="camera-panel" role="tabpanel" aria-labelledby="camera-tab" hidden>
