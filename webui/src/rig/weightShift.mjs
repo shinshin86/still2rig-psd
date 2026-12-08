@@ -97,22 +97,23 @@ export function locateWeightShift(layers, anchors, canvasWidth, canvasHeight) {
   const hipY = standing && waist > shoulderY + visible * .23 && waist < shoulderY + visible * .57
     ? waist : nominalHip;
   const travel = Math.min(faceWidth * (standing ? .14 : .055), visible * (standing ? .09 : .055)) * (sideCropped ? .65 : 1);
-  return { supportY, hipY, shoulderY, hipX: anchors.neckPivot.cx, standing, stance, travel,
+  return { supportY, hipY, shoulderY, hipX: anchors.neckPivot.cx, standing, stance, travel, floorY: stance ? floor : bottom,
     lean: Math.min(.045, .48 * travel / Math.max(1, hipY - anchors.face.cy)) };
 }
 
 // Camera tilt, body rotation and breathing are solved before the standing
 // pose. Taper their displacement down the shin so they cannot slide the feet
 // even when the weight control is at rest. Separate cloth and hair stay free.
-export function groundStandingLegs(points, base, support, layer) {
-  if (!support?.stance || !supportsFeet(layer.bn)) return;
+export function groundStandingLegs(points, base, support, layer, strength = 1) {
+  if (!strength || !support?.stance || !supportsFeet(layer.bn)) return;
   const clothingY = support.stance.groundedClothingY;
   if (layer.bn === 'bottomwear' && (clothingY === null || layer.y + layer.h < clothingY)) return;
   const legSpan = support.supportY - support.hipY;
   for (let i = 0; i < points.length; i += 2) {
     const y = base[i + 1];
     if (y <= support.hipY) continue;
-    const follow = smooth((support.supportY - y) / legSpan);
+    const grounded = smooth((support.supportY - y) / legSpan);
+    const follow = strength === 1 ? grounded : 1 - strength * (1 - grounded);
     points[i] = base[i] + (points[i] - base[i]) * follow;
     points[i + 1] = y + (points[i + 1] - y) * follow;
   }

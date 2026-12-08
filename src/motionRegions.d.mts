@@ -52,4 +52,5 @@ export interface MotionRegion extends RegionGeometry {
 }
 export function validateMotionRegions(value: unknown, width: number, height: number, layerNames: string[]): MotionRegion[];
 export function encodeMotionRegions(value: unknown, width: number, height: number, names: string[]): string;
+export function encodeMotionRegionElement(value: unknown, width: number, height: number, names: string[]): string;
 export function readMotionRegions(xmp: string | undefined, width: number, height: number, names: string[]): MotionRegion[];

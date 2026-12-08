@@ -354,8 +354,10 @@ function assembleArtifacts({ jobId, root, options, outputPsd, layerDir, reportsR
   const { inspectionReport, contactSheet } = inspectArtifacts({ root, options, layerDir, reportsRoot });
   const buildReportFile = path.join(reportsRoot, 'psd-build.json');
   const regionFile = path.join(root, 'input', 'motion-regions.json');
+  const rigFile = [path.join(root, 'rig-extensions.json'), path.join(root, 'input', 'rig-extensions.json')].find(file => fs.existsSync(file));
   const build = buildPsd({
     motionRegions: fs.existsSync(regionFile) ? readJson(regionFile) : undefined,
+    rigExtensions: rigFile ? readJson(rigFile) : undefined,
     layerDir,
     output: outputPsd,
     reportFile: buildReportFile,

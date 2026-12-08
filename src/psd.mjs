@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { initializeCanvas, readPsd, writePsdBuffer } from 'ag-psd';
-import { encodeMotionRegions } from './motionRegions.mjs';
+import { encodeMotionRegionElement } from './motionRegions.mjs';
+import { encodeRigElement } from './rigExtensions.mjs';
+import { wrapXmpElements } from './psdXmp.mjs';
 import { expressions } from './expressions.mjs';
 import { loadLayerMap, relativeProjectPath, sha256File, writeJson } from './utils.mjs';
 
@@ -167,7 +169,7 @@ function composite(layers, width, height) {
   return result;
 }
 
-export function buildPsd({ layerDir, output, reportFile, motionRegions, previewPlaceholders = false, previewExpressionTargets = [] }) {
+export function buildPsd({ layerDir, output, reportFile, motionRegions, rigExtensions, previewPlaceholders = false, previewExpressionTargets = [] }) {
   const map = loadLayerMap();
   const orderedTargets = [];
   const selected = new Map();
@@ -211,7 +213,12 @@ export function buildPsd({ layerDir, output, reportFile, motionRegions, previewP
     .map((layer) => ({ layer, provenance: 'derived-preview' }));
   fs.mkdirSync(path.dirname(output), { recursive: true });
   const psd = { width, height, imageData: composite(layers.filter(layer => !layer.hidden), width, height), children: layers };
-  if (motionRegions !== undefined) psd.imageResources = { xmpMetadata: encodeMotionRegions(motionRegions, width, height, names) };
+  if (motionRegions !== undefined || rigExtensions !== undefined) psd.imageResources = {
+    xmpMetadata: wrapXmpElements(
+      motionRegions === undefined ? '' : encodeMotionRegionElement(motionRegions, width, height, names),
+      rigExtensions === undefined ? '' : encodeRigElement(rigExtensions, width, height, names),
+    ),
+  };
   fs.writeFileSync(output, writePsdBuffer(psd));
   const check = readPsd(new Uint8Array(fs.readFileSync(output)), {
     skipLayerImageData: true,
@@ -219,7 +226,7 @@ export function buildPsd({ layerDir, output, reportFile, motionRegions, previewP
     skipThumbnail: true,
   });
   if (psd.imageResources?.xmpMetadata !== check.imageResources?.xmpMetadata) {
-    throw new Error('Motion region metadata changed during PSD round-trip validation.');
+    throw new Error('Animation metadata changed during PSD round-trip validation.');
   }
   const writtenNames = (check.children || []).map((layer) => layer.name);
   if (JSON.stringify(writtenNames) !== JSON.stringify(names)) throw new Error('PSD layer order changed during round-trip validation.');

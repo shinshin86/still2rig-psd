@@ -4,6 +4,8 @@ import type { LookTarget } from './lookTarget.mjs';
 import { measureBody, nearestMount, projectJoint, solveBodyPose, turnAllowance } from './bodyGeometry.mjs';
 import { advanceShoulders, shoulderWeights } from './shoulderTurn.mjs';
 import { ExtendedAvatarMotion } from './extendedAvatarMotion';
+import { builtinActions } from './actionLoop';
+import { createArticulatedRig } from './articulatedRig';
 import { breathingWave, neutralSpeechArticulation } from './conversationMotion';
 import { warpFacialSphere } from './facePerspective';
 import { advanceCamera, computeCameraPreset, createCameraState, isCameraPreset, startCameraTransition,
@@ -204,6 +206,9 @@ export interface Anime25RigAvatar {
   getFaceInspectionFrame: () => { width: number; height: number; data: Uint8ClampedArray } | null;
   setEyeExpressionTarget: (values: Partial<PsdMotionParameters> | null) => void;
   setActiveExpression: (id: string) => void;
+  setAction: (id: string | null, options?: { speed?: number }) => boolean;
+  getAvailableActions: () => { id: string; label: string; custom: boolean }[];
+  setActionPaused: (paused: boolean) => void;
   triggerRegionImpulse: (regionId: string, impulse: number) => boolean;
   getDrawingState: () => { eyes: Record<'L'|'R', EyeDrawingFrame & { drawing: EyeDrawing; open: number }>; layers: { name: string; side: string; drawing: string; alpha: number }[] };
   setVoiceMouth: (value: number | null, form?: number) => void;
@@ -909,6 +914,27 @@ function createRenderer(
   const jointPoint = new Float32Array(2);
   const weightSupport = motion ? locateWeightShift(layers, anchors, canvasWidth, canvasHeight) : null;
   const headwearMeshes = motion ? prepareExtendedMeshes(layers, gl, anchors, canvasWidth, canvasHeight, motion) : [];
+  const extensions = motion ? rig.rigExtensions : undefined;
+  const customActions = extensions?.actions ?? [];
+  const customActionIds = new Set(customActions.map(action => action.id));
+  const hasCustomAction = (id: string) => customActionIds.has(id);
+  const availableActions = motion ? [...builtinActions, ...customActions
+    .filter(action => !builtinActions.some(item => item.id === action.id))
+    .map(({ id, label }) => ({ id, label, custom: true }))] : [];
+  const articulated = extensions ? createArticulatedRig(extensions) : undefined;
+  if (articulated) for (const layer of [...layers, ...headwearMeshes.map(mesh => mesh.articulated)]) {
+    articulated.prepareLayer(layer.name, (layer.surface ?? layer).base);
+  }
+  const groundX = bodyPivot.cx;
+  const groundY = weightSupport?.floorY ?? (motion ? Math.min(canvasHeight, Math.max(anchors.neckBottom, ...layers
+    .filter(layer => layer.group === 'body' && !layer.arm)
+    .map(layer => layer.y + layer.h))) : canvasHeight);
+  const actionHeight = Math.max(1, groundY - Math.min(anchors.face.y0, ...layers.filter(layer => layer.group === 'head').map(layer => layer.y)));
+  const actionJumpLimit = Math.min(actionHeight * .042, (anchors.face.y1 - anchors.face.y0) * .24, canvasHeight * .055);
+  const hasRightArm = layers.some(layer => layer.arm && !layer.arm.front && layer.arm.support.outward === 1);
+  let actionPaused = false, actionAmount = 0, actionAirborne = 0, actionLiftPx = 0;
+  let actionScaleX = 1, actionScaleY = 1, actionOffsetX = 0, actionOffsetY = 0;
+  const actionCoordinates = new WeakMap<Float32Array, Float32Array>();
   const shoulderState = { turn: 0, velocity: 0 };
   const shoulderSupport = bodyGeometry?.shoulders;
   function headMounted(layer: RenderLayer) {
@@ -1136,6 +1162,7 @@ function createRenderer(
 
   function layerContainsPoint(layer: RenderLayer, x: number, y: number): boolean {
     const mesh = layer.surface ?? layer;
+    const points = actionAmount ? actionCoordinates.get(mesh.cur) ?? mesh.cur : mesh.cur;
     for (let index = 0; index < mesh.indices.length; index += 3) {
       const ia = mesh.indices[index]!;
       const ib = mesh.indices[index + 1]!;
@@ -1143,12 +1170,12 @@ function createRenderer(
       const weights = pointInTriangle(
         x,
         y,
-        mesh.cur[ia * 2]!,
-        mesh.cur[ia * 2 + 1]!,
-        mesh.cur[ib * 2]!,
-        mesh.cur[ib * 2 + 1]!,
-        mesh.cur[ic * 2]!,
-        mesh.cur[ic * 2 + 1]!,
+        points[ia * 2]!,
+        points[ia * 2 + 1]!,
+        points[ib * 2]!,
+        points[ib * 2 + 1]!,
+        points[ic * 2]!,
+        points[ic * 2 + 1]!,
       );
       if (!weights) continue;
       const u =
@@ -1292,7 +1319,8 @@ function createRenderer(
     const sharedDepth = jointDepth(layer);
     const pendantAngle = layer.pendantVertices && secondary ? secondary.ornament * detail * params.detailAccessory * .34 : 0;
     const pendantSin = Math.sin(pendantAngle), pendantCosDelta = Math.cos(pendantAngle) - 1;
-    const splitArmJoint = livelyBlend ? layer.splitArmJoint : undefined;
+    const armSupportBlend = Math.max(livelyBlend, actionAmount);
+    const splitArmJoint = armSupportBlend ? layer.splitArmJoint : undefined;
 
     for (let index = 0; index < base.length; index += 2) {
       let x = base[index];
@@ -1305,7 +1333,7 @@ function createRenderer(
       }
       // At the cut edge the shirt and the painted arm share one body motion.
       const legacyFreedom = layer.armJoint?.clearance[vertex] ?? 1;
-      const splitFreedom = splitArmJoint ? 1 - livelyBlend * (1 - splitArmJoint.clearance[vertex]) : 1;
+      const splitFreedom = splitArmJoint ? 1 - armSupportBlend * (1 - splitArmJoint.clearance[vertex]) : 1;
       const shirtFreedom = legacyFreedom * splitFreedom;
       let depth = layer.armJoint
         ? layer.armJoint.depth + legacyFreedom * (sharedDepth - layer.armJoint.depth) : sharedDepth;
@@ -1767,29 +1795,41 @@ function createRenderer(
     groundedIdle = motion !== null && profile.automation.idle;
     Object.assign(target, base, { breath: 0, breathHead: 0 });
     const activeIntensity = motionEnabled ? intensity : 0;
+    const action = motion?.advanceAction(dt, motionEnabled && !actionPaused, hasCustomAction);
+    actionAmount = action ? action.envelope * Math.min(1, intensity) : 0;
+    actionAirborne = action ? action.airborne * actionAmount : 0;
+    actionLiftPx = action ? action.liftFeed * (actionJumpLimit / .042) * actionAmount : 0;
+    if (action && actionAmount) {
+      actionScaleX = 1 + (action.scaleX - 1) * actionAmount;
+      actionScaleY = 1 + (action.scaleY - 1) * actionAmount;
+      actionOffsetX = action.shiftX * actionHeight * actionAmount;
+      actionOffsetY = -action.jumpY * (actionJumpLimit / .042) * actionAmount;
+    }
+    if (action) articulated?.setPose(action.activeId, action.phase, actionAmount);
     const reaction = motion?.advanceReaction(dt);
     const idleIntensity = profile.automation.idle ? activeIntensity : 0;
+    const locomotionIdle = idleIntensity * (1 - actionAmount);
     const randomIntensity = profile.automation.randomMotion
       ? activeIntensity
       : 0;
     const physicsIntensity = profile.automation.physics ? activeIntensity : 0;
     // Idle acting replaces the old random look targets and runs whenever the
     // idle motion is on.
-    const actingIntensity = Math.max(idleIntensity, randomIntensity);
+    const actingIntensity = Math.max(locomotionIdle, randomIntensity * (1 - actionAmount));
 
     // With idle acting on, the continuous sway is only a faint undertone;
     // the visible motion comes from held poses and quick eased moves.
     const sway = actingIntensity > 0 ? .12 : 1;
     target.angleX +=
       sway *
-      idleIntensity *
+      locomotionIdle *
       motionTuning.idleHeadScale *
       IDLE_SWAY_SCALE *
       (0.13 * Math.sin(time * 0.42) + 0.05 * Math.sin(time * 1.13));
     target.angleY +=
-      sway * idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.08 * Math.sin(time * 0.31 + 1.7);
+      sway * locomotionIdle * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.08 * Math.sin(time * 0.31 + 1.7);
     target.angleZ +=
-      sway * idleIntensity * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.07 * Math.sin(time * 0.23 + 0.5);
+      sway * locomotionIdle * motionTuning.idleHeadScale * IDLE_SWAY_SCALE * 0.07 * Math.sin(time * 0.23 + 0.5);
     if (!motion) {
       const idleBody = sway * idleIntensity * motionTuning.idleScale * Math.sin(time * .19 + 2.1);
       target.body += idleBody * (IDLE_SWAY_SCALE * .1);
@@ -1953,7 +1993,7 @@ function createRenderer(
     hairReach = 1 + .55 * lively * clamp(motionTuning.hairAmplitudeScale / 1.25, 0, 1.3);
     const liftTravel = 1 + .35 * lively;
     const acting = motion && reaction
-      ? motion.pose(params, profile.parameters, trackingInput, trackingWeight, voiceMouth, activeIntensity, reaction, dt, idleIntensity, motionTuning, lively) : undefined;
+      ? motion.pose(params, profile.parameters, trackingInput, trackingWeight, voiceMouth, activeIntensity, reaction, dt, locomotionIdle, motionTuning, lively) : undefined;
     actingLift = (acting?.lift ?? 0) * Math.min(1.5, params.poseStrength) * liftTravel;
     phraseNod = acting?.nod ?? 0;
     if (canCue && actingBlink && acting?.endBlink && !actingBlink.pending && blinkT < 0) {
@@ -2012,7 +2052,15 @@ function createRenderer(
     armRaise = idleArm + idleIntensity * params.breath * .6 + (acting?.armLift ?? 0);
     // Gravity keeps a hanging arm closer to vertical while the torso leans,
     // and the spring makes it lag, overshoot a little and settle.
-    const armBody = lively ? scalePose(params.body, params.poseStrength) : params.body;
+    const actionGain = actionAmount * Math.min(1.3, params.poseStrength);
+    const actionAxis = (axis: 'angleX' | 'angleY' | 'angleZ' | 'body' | 'weightShift', value: number) => {
+      if (!action || !actionGain || base[axis] ||
+          ((axis === 'angleX' || axis === 'angleY') && motion?.lookTarget.hasTarget())) return value;
+      const tracked = axis === 'weightShift' ? trackingInput?.body : trackingInput?.[axis];
+      const room = Math.max(0, 1 - Math.abs(value)) * (tracked === undefined ? 1 : 1 - trackingWeight);
+      return clamp(value + action[axis] * actionGain * room, -1, 1);
+    };
+    const armBody = actionAxis('body', lively ? scalePose(params.body, params.poseStrength) : params.body);
     const bodyDegrees = armBody * torsoRollGain * 180 / Math.PI;
     const idleFront = organic ? idleValues.front * (1 - organicBlend) : idleValues.front;
     const wantFront = hasFrontArms && (params.armFront >= .5 || idleFront * actingIntensity >= .5);
@@ -2029,6 +2077,11 @@ function createRenderer(
       let lift = arm.front ? idleIntensity * params.breath * .4 + (acting?.armLift ?? 0)
         : Math.max(-arm.support.rest - ARM_INWARD_DEGREES,
           armParameterDegrees(params.armY, arm.support.rest) + armRaise + swing);
+      if (action && actionAmount && !base.armY && !base.armPos && !base.armFront) {
+        const right = arm.support.outward === 1;
+        const waving = action.activeId === 'wave' && !hasRightArm ? !right : right;
+        lift += (waving ? action.armLiftR : action.armLiftL) * actionAmount;
+      }
       if (armPose.leaving) lift = handoff(arm, false);
       const target = raiseAngle(arm.support, lift) - bodyDegrees * .65;
       advanceArmSpring(arm.spring, target, dt);
@@ -2052,6 +2105,9 @@ function createRenderer(
         params[axis] = scalePose(params[axis], strength);
       }
       phraseNod *= strength;
+    }
+    if (actionGain) for (const axis of ['angleX', 'angleY', 'angleZ', 'body', 'weightShift'] as const) {
+      if (axis !== 'weightShift' || weightSupport) params[axis] = actionAxis(axis, params[axis]);
     }
     const settling = motion ? 2 ** ((params.secondarySettling - .5) * 1.7) : 1;
     const hairAfter = motion ? clamp(params.hairAfterMotion + .8 * (params.secondarySettling - .5), 0, 1) : .5;
@@ -2163,8 +2219,8 @@ function createRenderer(
               params.detailHairLag, softness, hairAfter, dt);
           } else if (spring.tipFollower?.ready) Object.assign(spring.tipFollower, createHairFollower());
           const vertical = spring.liftFollower;
-          if (vertical && (actingLift || vertical.ready)) {
-            const root = actingLift * faceScale * bodyCos;
+          if (vertical && (actingLift || actionLiftPx || vertical.ready)) {
+            const root = (actingLift * faceScale + actionLiftPx) * bodyCos;
             advanceHairFollower(vertical, root, 0, strand.tipY - strand.rootY, faceHeight, params.detailHairLag, softness, hairAfter, dt, hairReach);
             if (!root && Math.abs(vertical.offset) < .0001 && Math.abs(vertical.velocity) < .001) {
               vertical.ready = false;
@@ -2198,7 +2254,7 @@ function createRenderer(
     }
 
     const bustTarget = physicsIntensity
-      ? (params.breath * 3 - params.angleY * 6 + params.body * 4) * faceScale
+      ? (params.breath * 3 - params.angleY * 6 + params.body * 4) * faceScale + actionLiftPx * .22
       : 0;
     const bounceAcceleration = -140 * (bounce.x - bustTarget) - 4.2 * bounce.v;
     bounce.v += bounceAcceleration * dt;
@@ -2209,7 +2265,7 @@ function createRenderer(
 
   function deformLayer(layer: RenderLayer, params: MotionParams, elapsed: number) {
     deform(layer, params, elapsed);
-    if (weightSupport?.stance) groundStandingLegs(layer.cur, layer.base, weightSupport, layer);
+    if (weightSupport?.stance) groundStandingLegs(layer.cur, layer.base, weightSupport, layer, 1 - actionAirborne);
     if (weightSupport && params.weightShift) applyWeightShift(layer.cur, weightSupport, params.weightShift);
   }
 
@@ -2233,6 +2289,7 @@ function createRenderer(
     if (regionOptions) {
       regionOptions.idleActive = motionEnabled && profile.automation.idle;
       regionOptions.actingLift = -actingLift * faceScale;
+      regionOptions.actionLift = -actionLiftPx;
       regionOptions.chainFlex = livelyBlend;
     }
     // Attachments sample the host's current coarse pose, independent of paint order.
@@ -2274,6 +2331,20 @@ function createRenderer(
           params.detailSkirt, params.detailClothLag, 2 ** ((params.secondarySettling - .5) * 1.7), params.detailOrnamentRoot, params.body,
           regionOptions);
       }
+      let coordinates = mesh.cur;
+      if (actionAmount) {
+        // Keep the coarse pose in place for attachments drawn later in the stack.
+        coordinates = actionCoordinates.get(mesh.cur) ?? new Float32Array(mesh.cur.length);
+        actionCoordinates.set(mesh.cur, coordinates);
+        coordinates.set(mesh.cur);
+        articulated?.deformLayer(layer.name, mesh.base, coordinates);
+        if (actionScaleX !== 1 || actionScaleY !== 1 || actionOffsetX || actionOffsetY) {
+          for (let i = 0; i < coordinates.length; i += 2) {
+            coordinates[i] = groundX + (coordinates[i] - groundX) * actionScaleX + actionOffsetX;
+            coordinates[i + 1] = groundY + (coordinates[i + 1] - groundY) * actionScaleY + actionOffsetY;
+          }
+        }
+      }
       const sampledMouth=Boolean(mouthFramebuffer&&layer.bn.startsWith('mouth_'));
       if(sampledMouth) {
         gl.bindFramebuffer(gl.FRAMEBUFFER,mouthFramebuffer);
@@ -2295,7 +2366,7 @@ function createRenderer(
           ((lashEye.x0+lashEye.x1)/2-layer.x)/layer.w,(lashEye.x1-lashEye.x0)/2/layer.w,layer.side==='L'?-1:1);
       } else gl.uniform4f(locLashTrim,0,0,1,1);
       gl.bindBuffer(gl.ARRAY_BUFFER, layer.vboPos);
-      gl.bufferData(gl.ARRAY_BUFFER, mesh.cur, gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, coordinates, gl.DYNAMIC_DRAW);
       gl.vertexAttribPointer(locPos, 2, gl.FLOAT, false, 0, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, layer.vboUV);
       gl.vertexAttribPointer(locUV, 2, gl.FLOAT, false, 0, 0);
@@ -2401,6 +2472,15 @@ function createRenderer(
         sampleScale:mouthFramebuffer?sampleScale:1,
         visibleDrawings: layers.filter(layer=>layer.bn.startsWith('mouth_') && layer.bn===mouthFrame.drawing).length };
     },
+    setAction(id, options) {
+      if (disposed || (options?.speed !== undefined && !Number.isFinite(options.speed))) return false;
+      const actionId = id ?? 'none';
+      if (!motion) return actionId === 'none';
+      if (!availableActions.some(action => action.id === actionId)) return false;
+      return motion.setAction(actionId, options?.speed);
+    },
+    getAvailableActions() { return disposed ? [] : availableActions.map(action => ({ ...action })); },
+    setActionPaused(paused) { actionPaused = paused; },
     setVoiceMouth(value, form) {
       voiceForm = value !== null && Number.isFinite(value) && form !== undefined && Number.isFinite(form) ? clamp(form, -1, 1) : null;
       voiceMouth = value !== null && Number.isFinite(value) ? clamp(value, 0, 1) : null;

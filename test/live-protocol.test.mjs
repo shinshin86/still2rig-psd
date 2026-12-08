@@ -120,3 +120,18 @@ test('the live relay validates camera framing and clamps mood and manual view se
   adjusted.settings.parameters.eyeDim = Infinity;
   assert.throws(() => parseLiveState(adjusted));
 });
+
+test('OBS actions and speed are validated and have compatible defaults', () => {
+  assert.equal(parseLiveState(state()).activeAction, null);
+  assert.equal(parseLiveState(state()).actionSpeed, 1);
+  const received = parseLiveState({ ...state(), activeAction: 'ear_hop', actionSpeed: 1.35 });
+  assert.equal(received.activeAction, 'ear_hop');
+  assert.equal(received.actionSpeed, 1.35);
+  assert.equal(parseLiveState({ ...state(), activeAction: null, actionSpeed: .3 }).actionSpeed, .5);
+  for (const activeAction of ['', 'a b', 'a'.repeat(49), false, []]) {
+    assert.throws(() => parseLiveState({ ...state(), activeAction }), /Invalid action/);
+  }
+  for (const actionSpeed of [NaN, Infinity, '1', null, {}]) {
+    assert.throws(() => parseLiveState({ ...state(), actionSpeed }), /Invalid number/);
+  }
+});

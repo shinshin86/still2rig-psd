@@ -3,6 +3,7 @@
  * by 852wa (hakoniwa), MIT License.
  */
 import { readMotionRegions, type MotionRegion } from '../../../src/motionRegions.mjs';
+import { readRigExtensions, type RigExtensions } from '../../../src/rigExtensions.mjs';
 import { readPsd } from 'ag-psd';
 import { applyPsdLayerOrder } from '../psdLayerEditor';
 
@@ -29,6 +30,7 @@ export interface Anime25RigLayer {
 }
 
 export interface Anime25RigResult {
+  rigExtensions?: RigExtensions;
   canvas: { w: number; h: number };
   layers: Anime25RigLayer[];
   anchors: Record<string, unknown>;
@@ -153,6 +155,9 @@ export async function detectAnime25RigFromBuffer(
       const authored = regions.filter(region => region.layer === layer.name);
       if (authored.length) layer.motionRegions = authored;
     }
+    const layerNames = rig.layers.flatMap(({ name }) => [name, name.replace(/_[lr]$/i, '')]);
+    const extensions = readRigExtensions(psd.imageResources?.xmpMetadata, psd.width, psd.height, layerNames);
+    if (extensions) rig.rigExtensions = extensions;
     const summary = summarizeAnime25Rig(rig, rigger, preprocessed);
     const blockingReasons = [
       ...summary.missingRequiredParts.map((part) => `missing part: ${part}`),

@@ -15,6 +15,9 @@ export interface TrackingPose {
 }
 
 export interface PsdAvatar {
+  /** Play a loop using the selected speed (0.5–2). Null eases back to rest. */
+  setAction(id: string | null, options?: { speed?: number }): boolean;
+  getAvailableActions(): Array<{ id: string; label: string; custom: boolean }>;
   /** Frame the full character, bust, or face. Eases over 0.42 seconds by default, or snaps at 0. */
   setCameraPreset(preset: 'full' | 'bust' | 'face', options?: { duration?: number }): void;
   /** Set offsets as canvas fractions (−1 to 1) and scale (0.5–3). Omitted values retain their current position.

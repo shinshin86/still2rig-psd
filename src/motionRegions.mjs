@@ -1,3 +1,5 @@
+import { wrapXmpElements, xmpJson } from './psdXmp.mjs';
+
 // Coordinates are in the PSD canvas, before the runtime trims transparent margins.
 const materials = {
   headwear: ['chain', 'ribbon', 'rigid', 'tuft'],
@@ -143,12 +145,15 @@ export function validateMotionRegions(value, width, height, layerNames) {
   });
 }
 
-export function encodeMotionRegions(value, width, height, names) {
+export function encodeMotionRegionElement(value, width, height, names) {
   const regions = validateMotionRegions(value, width, height, names);
-  const json = JSON.stringify({ version: 1, canvas: [width, height], regions });
+  const json = xmpJson({ version: 1, canvas: [width, height], regions });
   if (opening.length + json.length > maxRegionTextLength) throw Error('Motion region metadata exceeds the PSD reader limit.');
-  return '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="">' +
-    opening + json + closing + '</rdf:Description></rdf:RDF></x:xmpmeta>';
+  return opening + json + closing;
+}
+
+export function encodeMotionRegions(value, width, height, names) {
+  return wrapXmpElements(encodeMotionRegionElement(value, width, height, names));
 }
 
 export function readMotionRegions(xmp, width, height, names) {

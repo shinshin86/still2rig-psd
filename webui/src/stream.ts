@@ -57,6 +57,7 @@ async function rebuild() {
       next.setTrackingInput(currentWeight > 0.005 ? latest?.input ?? null : null, currentWeight);
       next.setVoiceMouth(voiceMouth);
       next.setAnimationState(previous.getAnimationState());
+      syncAction(next);
       if (next.runtimeKind !== previous.runtimeKind) {
         appliedCamera = '';
         syncCamera(next, nextCanvas);
@@ -78,9 +79,10 @@ function receiveOrder(value: unknown) {
 }
 
 declare global {
-  interface Window { streamQa: { state: () => { ready: boolean; runtimeKind: AvatarRuntimeKind | null; active: boolean; weight: number; voiceMouth: number | null; lookTarget: LiveState['lookTarget']; settings: LiveSettings | null; error: string | null; layerOrder: string[] | null } }; }
+  interface Window { streamQa: { state: () => { ready: boolean; runtimeKind: AvatarRuntimeKind | null; active: boolean; weight: number; voiceMouth: number | null; lookTarget: LiveState['lookTarget']; settings: LiveSettings | null; error: string | null; layerOrder: string[] | null; action: string | null; actionSpeed: number } }; }
 }
-window.streamQa = { state: () => ({ ready, runtimeKind: avatar?.runtimeKind ?? null, active, weight: currentWeight, voiceMouth, lookTarget, settings: latest?.settings ?? null, error: failure, layerOrder: layerOrder ? [...layerOrder] : null }) };
+let receivedAction: string | null = null, receivedActionSpeed = 1;
+window.streamQa = { state: () => ({ ready, runtimeKind: avatar?.runtimeKind ?? null, active, weight: currentWeight, voiceMouth, lookTarget, settings: latest?.settings ?? null, error: failure, layerOrder: layerOrder ? [...layerOrder] : null, action: receivedAction, actionSpeed: receivedActionSpeed }) };
 
 function applySettings(settings: LiveSettings | undefined, waiting: boolean, target = avatar) {
   if (!target) return;
@@ -91,10 +93,20 @@ function applySettings(settings: LiveSettings | undefined, waiting: boolean, tar
     blink: waiting || (settings?.autoBlink ?? true), physics: waiting || settings?.mode !== 'static',
   };
   target.setMotionEnabled(true);
+  target.setActionPaused(!waiting && settings?.mode === 'static');
   target.setMotionProfile(profile);
   target.setEyeOpen(waiting || settings?.autoBlink ? null : settings?.eyeOpen ?? null);
   target.setMouthOpen(settings?.mouthOpen ?? 0);
   if (settings) { target.setMotionTuning(settings.tuning); target.setIntensity(settings.tuning.intensity ?? 1); }
+}
+function syncAction(target: Anime25RigAvatar) {
+  const id = active && target.runtimeKind === 'extended' ? latest?.activeAction ?? null : null;
+  receivedActionSpeed = latest?.actionSpeed ?? 1;
+  if (target.setAction(id, { speed: receivedActionSpeed })) receivedAction = id;
+  else {
+    target.setAction(null);
+    receivedAction = null;
+  }
 }
 function syncCamera(target: Anime25RigAvatar, viewport: HTMLCanvasElement) {
   if (target.runtimeKind !== 'extended') return;
@@ -112,7 +124,10 @@ function sample() {
   active = age <= 1000;
   const key = `${active}:${JSON.stringify(latest?.settings)}`;
   if (applied !== key) { applySettings(latest?.settings, !active); applied = key; }
-  if (avatar) syncCamera(avatar, canvas);
+  if (avatar) {
+    syncCamera(avatar, canvas);
+    syncAction(avatar);
+  }
   const expression = latest?.activeExpression ?? 'neutral';
   if (expression !== appliedExpression) {
     avatar?.setActiveExpression(expression);
