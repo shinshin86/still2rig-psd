@@ -40,7 +40,7 @@ export interface PsdAvatar {
     periodSeconds?: number;
     /** Residual motion after the head stops, from 0 (short) to 1 (long). Default 0.5. */
     afterMotion?: number;
-    /** Wind strength from 0 to 1.5. Set to 0 to isolate head-driven motion. */
+    /** Wind strength from 0 to 2. Set to 0 to isolate head-driven motion. */
     wind?: number;
   }): void;
   setLookTarget(target: { x: number; y: number } | null): void;

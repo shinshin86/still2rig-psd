@@ -1442,11 +1442,11 @@ function applyMotionTuning(
   preset: MotionPreset = 'custom',
 ): void {
   motionTuning = {
-    intensity: clampValue(value.intensity ?? motionTuning.intensity, 0, 1.5),
-    idleScale: clampValue(value.idleScale ?? motionTuning.idleScale, 0, 1.5),
-    idleHeadScale: clampValue(value.idleHeadScale ?? value.idleScale ?? motionTuning.idleHeadScale, 0, 1.5),
-    breathScale: clampValue(value.breathScale ?? motionTuning.breathScale, 0, 1.5),
-    hairWindScale: clampValue(value.hairWindScale ?? motionTuning.hairWindScale, 0, 1.5),
+    intensity: clampValue(value.intensity ?? motionTuning.intensity, 0, 2),
+    idleScale: clampValue(value.idleScale ?? motionTuning.idleScale, 0, 2),
+    idleHeadScale: clampValue(value.idleHeadScale ?? value.idleScale ?? motionTuning.idleHeadScale, 0, 2),
+    breathScale: clampValue(value.breathScale ?? motionTuning.breathScale, 0, 2),
+    hairWindScale: clampValue(value.hairWindScale ?? motionTuning.hairWindScale, 0, 2),
     hairAmplitudeScale: clampValue(
       value.hairAmplitudeScale ?? motionTuning.hairAmplitudeScale,
       0,
@@ -1457,7 +1457,7 @@ function applyMotionTuning(
       0,
       1.2,
     ),
-    dragScale: clampValue(value.dragScale ?? motionTuning.dragScale, 0, 1.5),
+    dragScale: clampValue(value.dragScale ?? motionTuning.dragScale, 0, 2),
   };
   currentPreset = preset;
   avatar?.setIntensity(motionTuning.intensity);
@@ -1656,7 +1656,7 @@ function selectMode(mode: QaMode): void {
   currentMode = mode;
   applyAvatarMotionMode(mode);
   for (const button of modeButtons) button.setAttribute('aria-pressed', String(button.dataset.mode === mode));
-  const labels: Record<QaMode, string> = { static: '待機モーション停止', physics: '髪の揺れを再生中', 'idle-physics': '全身の待機モーションを再生中' };
+  const labels: Record<QaMode, string> = { static: '動きを停止', physics: '髪の揺れを再生中', 'idle-physics': '全身の動きを再生中' };
   const details: Record<QaMode, string> = {
     static: '自動まばたきは、目の設定に従います。',
     physics: '髪の揺れを繰り返し再生します。',
@@ -1695,7 +1695,7 @@ async function runDemo(): Promise<void> {
     await delay(3500);
     if (token !== demoToken) return;
   }
-  selectMode('idle-physics'); api.setLabel('動きを自動チェック', '全身の待機モーションを確認中', 0.82); await delay(5000);
+  selectMode('idle-physics'); api.setLabel('動きを自動チェック', '全身の動きを確認中', 0.82); await delay(5000);
   if (token !== demoToken) return;
   demoStop.hidden = true;
   selectMode('static'); api.setLabel('自動チェック完了', '続けて個別の操作を試せます。', 1);
@@ -1836,7 +1836,9 @@ function showLoadError(error: unknown): void {
   detailNode.textContent = avatar
     ? `${message}（現在のモデルはそのまま操作できます）`
     : message;
-  reportNode.textContent = message;
+  reportNode.textContent = error instanceof Error && typeof error.cause === 'string'
+    ? `${message}\n${error.cause}`
+    : message;
   setProgress(0);
   document.body.dataset.fileLoadState = 'error';
 }
@@ -1853,7 +1855,10 @@ async function activatePsd(
   const detection = await detectAnime25RigFromBuffer(buffer);
   if (token !== loadToken) return;
   if (!detection.usable || !detection.rig || !detection.summary) {
-    throw new Error(detection.reason || 'Anime2.5リグとして利用できないPSDです。');
+    const message = detection.summary
+      ? '動きを付けるための絵が、このPSDに足りません。'
+      : 'このPSDの絵を読み取れませんでした。';
+    throw new Error(message, { cause: detection.reason });
   }
 
   let kind = avatar?.runtimeKind ?? DEFAULT_AVATAR_RUNTIME;
@@ -1936,7 +1941,7 @@ async function activatePsd(
   if (!options.editorRefresh) statusNode.textContent = '準備完了';
   reportNode.textContent = JSON.stringify({ summary: detection.summary, anchors: detection.rig.anchors }, null, 2);
   if (!options.editorRefresh) {
-    api.setLabel('PSD読み込み完了', '全身の待機モーションを再生しています。「止める」で止められます。', 1);
+    api.setLabel('PSD読み込み完了', '全身の動きを再生しています。「止める」で止められます。', 1);
   }
   document.body.dataset.fileLoadState = 'ready';
 }
@@ -2248,16 +2253,19 @@ function setCameraConflicts(active: boolean): void {
   demoStart.disabled = anyActive || !avatar;
   demoStop.disabled = anyActive || !avatar;
   advancedReset.disabled = anyActive || !avatar;
+  let missingExpression = false;
   for (const button of document.querySelectorAll<HTMLButtonElement>('[data-expression-preset]')) {
     const state = expressionPresetAvailability(button.dataset.expressionPreset!, avatarParts);
     button.disabled = !avatar || !state.available;
     button.title = state.reason;
-    let reason = button.nextElementSibling as HTMLElement | null;
-    if (!reason?.classList.contains('expression-unavailable')) {
-      reason = document.createElement('small'); reason.className = 'expression-unavailable'; button.after(reason);
+    if (avatar && !state.available) {
+      missingExpression = true;
+      button.setAttribute('aria-describedby', 'expression-unavailable-note');
+    } else {
+      button.removeAttribute('aria-describedby');
     }
-    reason.textContent = state.reason; reason.hidden = state.available;
   }
+  requireElement<HTMLElement>('#expression-unavailable-note').hidden = !missingExpression;
   const trackedParameters = new Set<PsdMotionParameterName>([
     'angleX', 'angleY', 'angleZ', 'body', 'eyeOpenL', 'eyeOpenR',
     'eyeX', 'eyeY', 'mouthOpen',
@@ -2683,9 +2691,9 @@ function installEventListeners(): void {
       void livePublisher?.orderChanged();
     }
     api.setLabel(
-      `${PRESET_LABELS[preset]}モーション`,
-      '現在のPSDへ動きの強さを反映しました。',
-      motionTuning.intensity / 1.5,
+      '動きの強さを変更',
+      `「${PRESET_LABELS[preset]}」に切り替えました。`,
+      motionTuning.intensity / 2,
     );
   });
   for (const id of tuningInputIds) {
@@ -2694,8 +2702,8 @@ function installEventListeners(): void {
       const key = tuningKeys[id];
       applyMotionTuning({ ...motionTuning, [key]: Number(tuningInputs[id]!.value) / 100 });
       api.setLabel(
-        'モーションを微調整',
-        `${tuningInputs[id].labels?.[0]?.querySelector('span:not(.field-head)')?.textContent ?? '動きの強さ'}を${tuningInputs[id]!.value}%に設定しました。`,
+        '動きの強さを調整',
+        `${tuningInputs[id].labels?.[0]?.querySelector('span')?.textContent ?? '動きの強さ'}を${tuningInputs[id]!.value}%に設定しました。`,
         Number(tuningInputs[id]!.value) / Number(tuningInputs[id]!.max),
       );
     });
