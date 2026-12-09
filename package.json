@@ -16,6 +16,9 @@
     "preview": "npm run dev --workspace @still2rig-psd/webui",
     "preview:build": "npm run build --workspace @still2rig-psd/webui",
     "runtime:build": "npm run build --workspace still2rig-psd-runtime",
+    "demo": "npm run runtime:build && vite --config examples/runtime-demo/vite.config.mjs --host 127.0.0.1",
+    "demo:build": "npm run runtime:build && tsc --noEmit -p examples/runtime-demo/tsconfig.json && vite build --config examples/runtime-demo/vite.config.mjs",
+    "demo:preview": "vite preview --config examples/runtime-demo/vite.config.mjs --host 127.0.0.1",
     "preview:qa": "npm run qa --workspace @still2rig-psd/webui"
   },
   "engines": {
