@@ -366,8 +366,9 @@ def import_results(args, report):
             result = compensate_result(reference, result, details["alignment"], pixel_scale)
             details.update(protected_diff(reference, result, band))
             support = protected_band(reference, protected_editable, (args.protected_band + 2) * pixel_scale)
+            from expression_masks import fill_interior_holes
             face_core = Image.open(args.layer_dir / "face.png").convert("RGBA").getchannel("A").crop(item["cropBox"])
-            face_core = face_core.point(lambda value: 255 if value >= 240 else 0).filter(ImageFilter.MinFilter(5))
+            face_core = fill_interior_holes(face_core.point(lambda value: 255 if value >= 240 else 0)).filter(ImageFilter.MinFilter(5))
             face_core = pad_image(face_core, padding)
             details.update(local_band_diff(reference, result, band, pixel_scale, support, face_core))
             if not details["alignment"]["pass"]:
@@ -406,8 +407,9 @@ def import_results(args, report):
                 # On a small face the mouth mask reaches the chin. Take mouth
                 # artwork only from the face interior so a slightly redrawn
                 # outline is never counted as part of the mouth.
+                from expression_masks import fill_interior_holes
                 interior = Image.open(args.layer_dir / "face.png").convert("RGBA").getchannel("A").crop(item["cropBox"])
-                interior = interior.point(lambda value: 255 if value >= 240 else 0).filter(ImageFilter.MinFilter(9))
+                interior = fill_interior_holes(interior.point(lambda value: 255 if value >= 240 else 0)).filter(ImageFilter.MinFilter(9))
                 interior = pad_image(interior, padding)
                 interior = interior.resize(reference.size, Image.Resampling.NEAREST)
                 editable = ImageChops.multiply(editable, interior)

@@ -157,4 +157,18 @@ image.convert('RGB').save(sys.argv[2])
   const afterBoth = cli('repair', id);
   assert.equal(afterBoth.qa.checks.frontArmLayers, true);
   assert.deepEqual(raster(afterBoth.result.psd).imageData.data, active.imageData.data);
+
+  // Applying --layer-overrides to a job that already has conserved arm layers
+  // must preserve all four arm layers and inherit the override on later repairs.
+  const overrideDir = path.join(fixture, 'arm-layer-overrides');
+  fs.mkdirSync(overrideDir, { recursive: true });
+  const faceLayer = path.join(path.dirname(both.result.psd), '..', 'repairs', both.repairId, 'after', 'processed', 'layers', 'face.png');
+  fs.copyFileSync(faceLayer, path.join(overrideDir, 'face.png'));
+  const overridden = cli('repair', id, '--layer-overrides', overrideDir);
+  assert.equal(overridden.qa.checks.frontArmLayers, true);
+  assert.equal(overridden.qa.checks.armsBehindTopwear, true);
+  assert.ok(raster(overridden.result.psd).children.some(({ name }) => name === 'arm_left_front'));
+  const afterOverride = cli('repair', id);
+  assert.equal(afterOverride.qa.checks.frontArmLayers, true);
+  assert.ok(raster(afterOverride.result.psd).children.some(({ name }) => name === 'arm_right_front'));
 });

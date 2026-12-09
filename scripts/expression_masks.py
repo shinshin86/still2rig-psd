@@ -12,6 +12,21 @@ def alpha_union(layers, names, size, threshold=16):
     return mask
 
 
+def fill_interior_holes(mask):
+    """Fill enclosed transparent holes inside a silhouette without expanding its outer edge."""
+    binary = mask.point(lambda value: 255 if value > 0 else 0)
+    padded = Image.new("L", (binary.width + 2, binary.height + 2), 0)
+    padded.paste(binary, (1, 1))
+    ImageDraw.floodfill(padded, (0, 0), 128)
+    return padded.crop((1, 1, binary.width + 1, binary.height + 1)).point(lambda value: 0 if value == 128 else 255)
+
+
+def solid_face_interior(layers, size, filter_size=9, threshold=16):
+    """Inset only the outer face contour, never peeled interior eye/nose/mouth holes."""
+    face = fill_interior_holes(alpha_union(layers, ["face"], size, threshold=threshold))
+    return face.filter(ImageFilter.MinFilter(filter_size))
+
+
 def expand_up(mask, pixels):
     expanded = 0
     while expanded < pixels:
@@ -37,11 +52,16 @@ def whole_eye_mask(layers, size):
     width, height = eye_box[2]-eye_box[0], eye_box[3]-eye_box[1]
     # Include the bridge between the eyes and a skin margin around every ink
     # stroke; otherwise the extraction boundary cuts through changed lashes.
-    draw.rectangle((eye_box[0]-width*.08, eye_box[1]-height*.35,
-                    eye_box[2]+width*.08, eye_box[3]+height*.4), fill=255)
+    draw.rectangle((eye_box[0]-width*.10, eye_box[1]-height*.35,
+                    eye_box[2]+width*.10, eye_box[3]+height*.4), fill=255)
+    # Keep forehead/cheek boundaries inset from the face contour, but never
+    # slice through wide outer eyelashes or brows that approach the cheek edge.
+    feature_support = alpha_union(layers, ["eyewhite", "irides", "eyelash", "eyebrow"], size, threshold=0)
+    feature_margin = expand_eye_sides(feature_support, layers, padding=6).filter(ImageFilter.MaxFilter(11))
+    keep = ImageChops.lighter(solid_face_interior(layers, size), feature_margin)
     # The complete drawing continues underneath front hair. The permanent
     # hair layer stays above it in PSD order, preserving its visible contour.
-    return ImageChops.multiply(mask, face.filter(ImageFilter.MinFilter(9)))
+    return ImageChops.multiply(mask, keep)
 
 
 def cheek_mask(layers, size):
@@ -64,7 +84,7 @@ def cheek_mask(layers, size):
     protected = ImageChops.lighter(eyes, mouth).filter(ImageFilter.MaxFilter(2 * padding + 1))
     # Four native pixels keep the editable boundary inside the skin, rather
     # than on the dark face outline. Apply after the soft falloff is built.
-    interior = face.filter(ImageFilter.MinFilter(9))
+    interior = solid_face_interior(layers, size)
     return ImageChops.multiply(ImageChops.multiply(mask, interior), ImageChops.invert(protected))
 
 
@@ -129,7 +149,7 @@ def overlay_mask(layers, size, region):
             draw.rounded_rectangle((ex0+(ex1-ex0)*.08, ey1-2, ex1-(ex1-ex0)*.08,
                                     min(y1-height*.18,ey1+height*.22)), radius=max(2,round(width*.025)), fill=255)
         protected = alpha_union(layers, ["eyewhite", "irides", "eyelash", "eyebrow", "front hair"], size, threshold=0).filter(ImageFilter.MaxFilter(3))
-        mask = ImageChops.multiply(ImageChops.multiply(mask,face.filter(ImageFilter.MinFilter(9))),ImageChops.invert(protected))
+        mask = ImageChops.multiply(ImageChops.multiply(mask, solid_face_interior(layers, size)), ImageChops.invert(protected))
     elif region == "temple":
         draw.ellipse((x0+width*.86,eye_top-eye_height*.35,x1+width*.06,eye_top+eye_height*.9),fill=255)
     elif region == "forehead":
