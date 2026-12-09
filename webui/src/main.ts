@@ -1631,6 +1631,11 @@ function selectRuntime(kind: AvatarRuntimeKind): void {
   const previous = avatar;
   const pose = previous.getAnimationState();
   const next = createAvatarRuntime(kind, canvas, activeRig);
+  const psdAspect = activeRig.canvas.w / activeRig.canvas.h;
+  canvas.style.setProperty(
+    '--canvas-aspect',
+    String(kind === 'extended' && document.body.dataset.qaBackground !== 'solid' ? Math.max(psdAspect, 1) : psdAspect),
+  );
   avatar = next;
   previous.dispose();
   profileParameters.detailMotion = kind === 'extended' ? 1 : 0;
@@ -1875,9 +1880,15 @@ async function activatePsd(
     detailStatus.textContent = saved.found ? 'このPSDの設定を読み込みました。' : '';
   }
   const nextAvatar = createAvatarRuntime(kind, canvas, detection.rig);
-  // The renderer sizes the canvas to the PSD. Shape the frame to match so
-  // zooming and panning crop at its border, not partway inside it.
-  canvas.style.setProperty('--canvas-aspect', String(canvas.width / canvas.height));
+  // Give the extended preview at least a 1:1 stage aspect so bust/face zoom
+  // keeps wide arms and sleeves visible instead of clipping at a narrow 2:3 edge.
+  // Keep original runtime and QA captures at the exact PSD aspect ratio.
+  const psdAspect = detection.rig.canvas.w / detection.rig.canvas.h;
+  const stageAspect =
+    kind === 'extended' && document.body.dataset.qaBackground !== 'solid'
+      ? Math.max(psdAspect, 1)
+      : psdAspect;
+  canvas.style.setProperty('--canvas-aspect', String(stageAspect));
   if (token !== loadToken) {
     nextAvatar.dispose();
     return;
@@ -2387,7 +2398,11 @@ function installEventListeners(): void {
     actionSpeed,
     ...(avatar.runtimeKind === 'extended' ? {
       cameraPreset,
-      cameraView: cameraPreset === null ? { x: viewOffsetX / canvas.width, y: viewOffsetY / canvas.height, scale: viewScale } : null,
+      cameraView: cameraPreset === null ? {
+        x: viewOffsetX / (activeRig?.canvas.w ?? canvas.width),
+        y: viewOffsetY / (activeRig?.canvas.h ?? canvas.height),
+        scale: viewScale,
+      } : null,
     } : {}),
     layerOrder: layerOrderSignature(currentLayerOrder) === layerOrderSignature(originalLayerOrder) ? null : [...currentLayerOrder],
     settings: { runtimeKind: avatar.runtimeKind, mode: currentMode, autoBlink: autoBlinkEnabled, eyeOpen, mouthOpen,
