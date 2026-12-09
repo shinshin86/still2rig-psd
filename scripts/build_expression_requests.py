@@ -11,7 +11,7 @@ from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from expression_definitions import load_expressions
-from expression_masks import alpha_union, cheek_mask, overlay_mask, whole_eye_mask, expand_up, exclude_eye_obstacles, expand_eye_sides
+from expression_masks import alpha_union, cheek_mask, overlay_mask, solid_face_interior, whole_eye_mask, expand_up, exclude_eye_obstacles, expand_eye_sides
 from expression_requests_common import composite_layers, file_hash, layer_hash, mouth_limits, neutral_layers, pad_image
 from closed_mouth import closed_mouth_quality, mouth_support
 from expression_color import mouth_skin_ring
@@ -133,7 +133,7 @@ def build_requests(job_id: str, layer_dir: Path, layer_map: Path, output_dir: Pa
                                              eye_support=alpha_union(layers, targets, composite.size, threshold=0),
                                              eye_padding=max(4, dilation))
         if definition["registration"] == "mouth" and definition["extraction"] == "overlay":
-            editable = ImageChops.multiply(editable, alpha_union(layers, ["face"], composite.size).filter(ImageFilter.MinFilter(9)))
+            editable = ImageChops.multiply(editable, solid_face_interior(layers, composite.size))
         editable_box = editable.getbbox()
         editable = pad_image(editable.crop(crop_box), padding).resize(request_size, Image.Resampling.NEAREST)
         variant_dir = output_dir / name

@@ -599,14 +599,14 @@ function repair(jobId, options) {
     throw new Error('Use an expression directory or --no-expressions, not both.');
   }
   const armImport = addingArms ? (frontArms ? manifest.frontArms?.import : manifest.arms?.import) :
-    (!options['layer-overrides'] && !options['no-layer-overrides'] ? manifest.result.repairs?.at(-1)?.options?.arms : null);
+    (!options['no-layer-overrides'] ? manifest.result.repairs?.at(-1)?.options?.arms : null);
   if (addingArms && (!armImport || armImport.psdSha256 !== sha256File(currentPsd))) {
     throw new Error('Import arm artwork for the current PSD before applying it.');
   }
   if (armImport && sha256File(path.resolve(PROJECT_ROOT, armImport.report)) !== armImport.sha256) {
     throw new Error('The arm import report changed; import it again.');
   }
-  const inherited = !armImport && !options['layer-overrides'] && !options['no-layer-overrides']
+  const inherited = !addingArms && !options['layer-overrides'] && !options['no-layer-overrides']
     ? inheritedLayerOverrides(root, manifest) : null;
   const effective = { ...options };
   if (inherited) effective['layer-overrides'] = inherited.directory;
