@@ -17,12 +17,12 @@ interface ShowcaseModel {
 const MODELS: Record<'starry' | 'gothic', ShowcaseModel> = {
   starry: {
     id: 'starry',
-    label: 'Miko（スターリーアイドル）',
+    label: 'ミコ（アイドル衣装）',
     fileName: 'miko-starry-idol.psd',
   },
   gothic: {
     id: 'gothic',
-    label: 'Miko（ゴシックロリータ）',
+    label: 'ミコ（ゴスロリ衣装）',
     fileName: 'miko-gothic-lolita.psd',
   },
 };
@@ -41,6 +41,14 @@ const EXPRESSION_IDS: ExpressionId[] = [
 
 const MODEL_BASE_URL = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_MODEL_BASE_URL || './models')
   .replace(/\/+$/, '');
+const VOICE_BASE_URL = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_VOICE_BASE_URL || './voice')
+  .replace(/\/+$/, '');
+const VOICE_LINES = [
+  { file: 'miko-hello.wav', text: 'こんにちは、ミコだよ！今日も一緒に楽しもうね。' },
+  { file: 'miko-one-picture.wav', text: 'この動き、ぜんぶ一枚の絵から作ってるんだよ。' },
+  { file: 'miko-lipsync.wav', text: '声に合わせて、口もちゃんと動くでしょ？' },
+];
+let nextVoiceLine = 0;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#avatar-canvas')!;
 const stageViewport = document.querySelector<HTMLDivElement>('#stage-viewport')!;
@@ -178,7 +186,7 @@ function rebuildActionButtons(loaded: PsdAvatar) {
   const items = loaded.getAvailableActions();
   const labelMap: Record<string, string> = {
     hop: 'ぴょんぴょん',
-    groove: 'ノリノリ',
+    groove: 'リズムに乗る',
     wave: '手を振る',
   };
   actionGrid.innerHTML = '';
@@ -271,7 +279,7 @@ async function loadPresetModel(id: 'starry' | 'gothic') {
     const response = await fetch(url);
     if (!response.ok) {
       throw new Error(
-        `サンプル PSD（${spec.fileName}）が見つかりませんでした。ローカルの PSD ファイルをドロップするか、公開先にモデルファイルを配置してください。`,
+        `見本の PSD（${spec.fileName}）が見つかりませんでした。手元の PSD ファイルをここにドラッグして開いてください。`,
       );
     }
     const buffer = await response.arrayBuffer();
@@ -281,9 +289,9 @@ async function loadPresetModel(id: 'starry' | 'gothic') {
     await mountPsdBuffer(buffer, spec.label, spec.fileName);
   } catch (err) {
     if (seq !== loadSequence) return;
-    const msg = err instanceof Error ? err.message : 'サンプル PSD を読み込めませんでした。';
-    setStatus('error', 'サンプル PSD が未配置です');
-    showOverlay('サンプル PSD が見つかりません', msg, true);
+    const msg = err instanceof Error ? err.message : '見本の PSD を読み込めませんでした。';
+    setStatus('error', '見本の PSD がありません');
+    showOverlay('見本の PSD が見つかりません', msg, true);
   }
 }
 
@@ -298,11 +306,11 @@ function updateVoiceButtons() {
   state.voiceActive = active !== 'none';
   sampleVoiceBtn.setAttribute('aria-pressed', String(active === 'sample'));
   sampleVoiceBtn.classList.toggle('recording', active === 'sample');
-  sampleVoiceBtn.textContent = active === 'sample' ? 'サンプル音声を止める' : 'サンプル音声で話す';
+  sampleVoiceBtn.textContent = active === 'sample' ? '話すのを止める' : 'ミコの声で話す';
 
   micVoiceBtn.setAttribute('aria-pressed', String(active === 'mic'));
   micVoiceBtn.classList.toggle('recording', active === 'mic');
-  micVoiceBtn.textContent = active === 'mic' ? 'マイク入力を止める' : 'マイクで口を動かす';
+  micVoiceBtn.textContent = active === 'mic' ? 'マイクを止める' : '自分の声で口を動かす';
 
   if (active === 'none') {
     voiceMeterFill.style.width = '0%';
@@ -496,10 +504,12 @@ sampleVoiceBtn.addEventListener('click', async () => {
     return;
   }
   try {
-    voiceNote.textContent = 'サンプル音声を再生しながら口を動かしています...';
+    const line = VOICE_LINES[nextVoiceLine];
+    nextVoiceLine = (nextVoiceLine + 1) % VOICE_LINES.length;
+    voiceNote.textContent = `「${line.text}」`;
     state.lastCommand = 'voice';
-    await voice.startSample(onVoiceFrame, () => {
-      voiceNote.textContent = '再生が終わりました。もう一度押すと再生できます。';
+    await voice.startClip(`${VOICE_BASE_URL}/${line.file}`, onVoiceFrame, () => {
+      voiceNote.textContent = 'もう一度押すと、別のセリフを話します。';
       updateVoiceButtons();
     });
     updateVoiceButtons();
@@ -512,13 +522,13 @@ sampleVoiceBtn.addEventListener('click', async () => {
 micVoiceBtn.addEventListener('click', async () => {
   if (voice.isActive() === 'mic') {
     voice.stop();
-    voiceNote.textContent = 'マイク入力を止めました。';
+    voiceNote.textContent = 'マイクを止めました。';
     state.lastCommand = 'voice';
     updateVoiceButtons();
     return;
   }
   try {
-    voiceNote.textContent = 'マイクの音をブラウザ内で解析して口を動かしています（外部送信は行いません）。';
+    voiceNote.textContent = 'マイクの声に合わせて口を動かしています。声はこのブラウザの中だけで使い、どこにも送りません。';
     state.lastCommand = 'voice';
     await voice.startMic(onVoiceFrame, () => {
       updateVoiceButtons();
@@ -527,10 +537,10 @@ micVoiceBtn.addEventListener('click', async () => {
   } catch (err) {
     voiceNote.textContent =
       err instanceof Error && err.name === 'NotAllowedError'
-        ? 'マイクの使用が許可されませんでした。ブラウザの設定からマイクを許可すると試せます。'
+        ? 'マイクが使えませんでした。ブラウザでこのページのマイクを許可すると試せます。'
         : err instanceof Error
           ? err.message
-          : 'マイク入力を開始できませんでした。';
+          : 'マイクを使い始められませんでした。';
     updateVoiceButtons();
   }
 });
@@ -555,7 +565,7 @@ copyCodeBtn.addEventListener('click', async () => {
       copyCodeBtn.classList.remove('copied');
     }, 1600);
   } catch {
-    copyCodeBtn.textContent = 'コピー失敗';
+    copyCodeBtn.textContent = 'コピーできませんでした';
     window.setTimeout(() => {
       copyCodeBtn.textContent = 'コードをコピー';
     }, 1600);

@@ -102,8 +102,8 @@ export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSn
 
   if (tab === 'actions') {
     return {
-      title: 'アクション＆表情の組み合わせ',
-      description: '表情の切り替え・ループアクション・カメラの寄り引き・視線追従をすべてコードから制御できます。',
+      title: '表情としぐさの組み合わせ',
+      description: '表情の切り替え・くり返しのしぐさ・映す範囲・視線の向きをすべてコードから制御できます。',
       highlightLine: 6,
       code: [
         "import { loadAvatar } from 'still2rig-psd-runtime';",
@@ -115,7 +115,7 @@ export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSn
         "avatar.setExpression('joy');",
         "avatar.setAction('hop', { speed: 1.15 });",
         '',
-        '// バストアップに滑らかに寄る（0.45 秒で移動）',
+        '// 上半身にゆっくり寄る（0.45 秒で移動）',
         "avatar.setCameraPreset('bust', { duration: 0.45 });",
         '',
         '// 動きや風の強さも好みに調整できる',

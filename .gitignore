@@ -30,3 +30,7 @@ screenshots/
 videos/
 
 *.task
+
+# Runtime demo sample assets (served locally or from a hosting URL)
+examples/runtime-demo/public/models/
+examples/runtime-demo/public/voice/

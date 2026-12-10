@@ -14,51 +14,51 @@
             <h1>Still2Rig PSD ライブデモ</h1>
             <span class="badge">ブラウザだけで動作</span>
           </div>
-          <p>1 枚絵から作ったレイヤー付き PSD をブラウザで動かし、そのまま使えるコードを確認できます。</p>
+          <p>1 枚の絵から作った PSD のキャラクターをブラウザで動かせます。操作に対応するコードもその場で確認できます。</p>
         </div>
         <div class="model-switcher" role="group" aria-label="表示するアバターを切り替え">
-          <button type="button" class="pill-btn" data-model="starry" aria-pressed="true">Miko（スターリーアイドル）</button>
-          <button type="button" class="pill-btn" data-model="gothic" aria-pressed="false">Miko（ゴシックロリータ）</button>
-          <button type="button" class="pill-btn upload-btn" id="open-file-btn">自分の PSD を開く</button>
+          <button type="button" class="pill-btn" data-model="starry" aria-pressed="true">ミコ（アイドル衣装）</button>
+          <button type="button" class="pill-btn" data-model="gothic" aria-pressed="false">ミコ（ゴスロリ衣装）</button>
+          <button type="button" class="pill-btn upload-btn" id="open-file-btn">手元の PSD を開く</button>
           <input id="psd-file-input" type="file" accept=".psd" hidden />
         </div>
       </header>
 
       <main class="workspace">
-        <section class="stage-card" aria-label="アバタープレビュー">
+        <section class="stage-card" aria-label="キャラクターの表示">
           <div class="stage-toolbar">
             <div class="stage-status">
               <span class="status-dot loading" id="status-dot"></span>
               <span id="status-text">アバターを読み込んでいます...</span>
             </div>
             <div class="stage-tools-right">
-              <button type="button" class="mini-toggle" id="look-toggle" aria-pressed="true">カーソルを見る</button>
-              <button type="button" class="mini-toggle" data-bg="dark" aria-pressed="true">透過</button>
+              <button type="button" class="mini-toggle" id="look-toggle" aria-pressed="true">マウスの方を見る</button>
+              <button type="button" class="mini-toggle" data-bg="dark" aria-pressed="true">背景なし</button>
               <button type="button" class="mini-toggle" data-bg="light" aria-pressed="false">白背景</button>
               <button type="button" class="mini-toggle" data-bg="chroma" aria-pressed="false">緑背景</button>
             </div>
           </div>
 
           <div class="stage-viewport bg-dark" id="stage-viewport">
-            <canvas id="avatar-canvas" aria-label="動くキャラクターアバター"></canvas>
+            <canvas id="avatar-canvas" aria-label="動くキャラクター"></canvas>
             <div class="stage-overlay" id="stage-overlay">
               <h2 id="overlay-title">読み込み中...</h2>
               <p id="overlay-message">PSD ファイルを準備しています。</p>
-              <button type="button" class="pill-btn upload-btn" id="overlay-open-btn" hidden>ローカルの PSD ファイルを選ぶ</button>
+              <button type="button" class="pill-btn upload-btn" id="overlay-open-btn" hidden>手元の PSD ファイルを選ぶ</button>
             </div>
           </div>
 
           <div class="stage-hint">
-            <span>画面の上でマウスを動かすと視線と顔が追従します</span>
-            <span>PSD ファイルのドラッグ＆ドロップにも対応</span>
+            <span>キャラクターの上でマウスを動かすと、目と顔がその方を向きます</span>
+            <span>PSD ファイルをここにドラッグしても開けます</span>
           </div>
         </section>
 
         <section class="right-column" aria-label="操作とコード例">
           <div class="card">
             <div class="card-head">
-              <h2>表情とアクション</h2>
-              <span class="card-sub">押すと下のコードもリアルタイムに更新</span>
+              <h2>表情としぐさ</h2>
+              <span class="card-sub">押すと、下のコード例も切り替わります</span>
             </div>
 
             <div class="expr-grid" id="expression-grid" role="group" aria-label="表情">
@@ -74,19 +74,19 @@
             </div>
 
             <div class="card-head">
-              <h2>アクション</h2>
+              <h2>しぐさ</h2>
               <span class="card-sub" id="action-speed-label">速さ 100%</span>
             </div>
-            <div class="action-grid" id="action-grid" role="group" aria-label="アクション">
+            <div class="action-grid" id="action-grid" role="group" aria-label="しぐさ">
               <button type="button" class="ctrl-btn" data-action="" aria-pressed="true">なし</button>
               <button type="button" class="ctrl-btn" data-action="hop" aria-pressed="false">ぴょんぴょん</button>
-              <button type="button" class="ctrl-btn" data-action="groove" aria-pressed="false">ノリノリ</button>
+              <button type="button" class="ctrl-btn" data-action="groove" aria-pressed="false">リズムに乗る</button>
               <button type="button" class="ctrl-btn" data-action="wave" aria-pressed="false">手を振る</button>
             </div>
 
             <div class="slider-item">
               <div class="slider-head">
-                <label for="action-speed">アクションの速さ</label>
+                <label for="action-speed">しぐさの速さ</label>
                 <output id="action-speed-output" for="action-speed">100%</output>
               </div>
               <input id="action-speed" type="range" min="0.5" max="2" step="0.05" value="1" />
@@ -102,7 +102,7 @@
             </div>
 
             <details class="more-drawer">
-              <summary>雰囲気・動きの細かい調整</summary>
+              <summary>細かい調整（顔の影・動きの大きさ・髪の揺れ）</summary>
               <div class="drawer-body">
                 <div class="slider-grid">
                   <div class="slider-item">
@@ -128,7 +128,7 @@
                   </div>
                   <div class="slider-item">
                     <div class="slider-head">
-                      <label for="hair-wind">風の強さ</label>
+                      <label for="hair-wind">髪の揺れ</label>
                       <output id="hair-wind-output" for="hair-wind">100%</output>
                     </div>
                     <input id="hair-wind" type="range" min="0" max="2" step="0.05" value="1" />
@@ -141,12 +141,12 @@
 
           <div class="card">
             <div class="card-head">
-              <h2>声で口を動かす（音声連動）</h2>
-              <span class="card-sub">ブラウザ内蔵の音声解析で口パク</span>
+              <h2>声に合わせて口を動かす</h2>
+              <span class="card-sub">声はこのブラウザの中だけで使います</span>
             </div>
             <div class="voice-controls">
-              <button type="button" class="ctrl-btn voice-btn" id="sample-voice-btn" aria-pressed="false">サンプル音声で話す</button>
-              <button type="button" class="ctrl-btn voice-btn" id="mic-voice-btn" aria-pressed="false">マイクで口を動かす</button>
+              <button type="button" class="ctrl-btn voice-btn" id="sample-voice-btn" aria-pressed="false">ミコの声で話す</button>
+              <button type="button" class="ctrl-btn voice-btn" id="mic-voice-btn" aria-pressed="false">自分の声で口を動かす</button>
             </div>
             <div class="meter-wrap">
               <div class="meter-track" aria-hidden="true">
@@ -154,7 +154,7 @@
               </div>
               <span class="meter-label" id="voice-meter-label">待機中</span>
             </div>
-            <p class="inline-note" id="voice-note">「サンプル音声で話す」を押すと、母音の変化に合わせて口の形がリアルタイムに動きます。</p>
+            <p class="inline-note" id="voice-note">「ミコの声で話す」を押すと、ミコが話し、声に合わせて口の形が変わります。「自分の声で口を動かす」ではマイクを使います。</p>
           </div>
 
           <div class="card code-card">
@@ -163,10 +163,10 @@
               <button type="button" class="copy-btn" id="copy-code-btn">コードをコピー</button>
             </div>
             <div class="code-tabs" role="tablist" aria-label="コード例の種類">
-              <button type="button" class="tab-btn" role="tab" data-tab="live" aria-selected="true">いまの操作</button>
+              <button type="button" class="tab-btn" role="tab" data-tab="live" aria-selected="true">いま押した操作</button>
               <button type="button" class="tab-btn" role="tab" data-tab="quickstart" aria-selected="false">基本の読み込み</button>
-              <button type="button" class="tab-btn" role="tab" data-tab="voice" aria-selected="false">音声で口を動かす</button>
-              <button type="button" class="tab-btn" role="tab" data-tab="actions" aria-selected="false">アクション＆表情</button>
+              <button type="button" class="tab-btn" role="tab" data-tab="voice" aria-selected="false">声で口を動かす</button>
+              <button type="button" class="tab-btn" role="tab" data-tab="actions" aria-selected="false">表情としぐさ</button>
             </div>
             <p class="code-desc" id="code-desc"></p>
             <div class="code-box">
@@ -178,9 +178,9 @@
 
       <footer class="footer">
         <div>
-          <strong>モデルクレジット:</strong>
-          Miko（<a href="https://miko.aituberonair.com/" target="_blank" rel="noopener noreferrer">miko.aituberonair.com</a>）
-          — デモ・アプリへの組み込み利用可。PSD 素材単体の再配布は禁止されているため、公式配布ページをご利用ください。
+          <strong>キャラクター:</strong>
+          ミコ（AITuber OnAir）。素材と利用条件は<a href="https://miko.aituberonair.com/" target="_blank" rel="noopener noreferrer">公式サイト</a>をご覧ください。
+          声はミコの音声モデルで作成しています。PSD や音声のファイル単体での再配布はできません。
         </div>
         <div class="footer-links">
           <a href="https://github.com/shinshin86/still2rig-psd" target="_blank" rel="noopener noreferrer">GitHub（still2rig-psd）</a>
