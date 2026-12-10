@@ -1,4 +1,5 @@
 import { loadAvatar, type PsdAvatar } from 'still2rig-psd-runtime';
+import { bindCameraGestures } from './cameraGestures';
 import {
   buildSnippet,
   type CameraPresetId,
@@ -74,6 +75,7 @@ const poseStrengthOutput = document.querySelector<HTMLOutputElement>('#pose-stre
 const hairWindInput = document.querySelector<HTMLInputElement>('#hair-wind')!;
 const hairWindOutput = document.querySelector<HTMLOutputElement>('#hair-wind-output')!;
 const resetTuningBtn = document.querySelector<HTMLButtonElement>('#reset-tuning-btn')!;
+const resetCameraBtn = document.querySelector<HTMLButtonElement>('#reset-camera-btn')!;
 const sampleVoiceBtn = document.querySelector<HTMLButtonElement>('#sample-voice-btn')!;
 const micVoiceBtn = document.querySelector<HTMLButtonElement>('#mic-voice-btn')!;
 const voiceMeterFill = document.querySelector<HTMLDivElement>('#voice-meter-fill')!;
@@ -101,6 +103,7 @@ const state: DemoCodeState = {
   action: null,
   actionSpeed: 1,
   cameraPreset: 'full',
+  manualCamera: null,
   lookFollow: true,
   foreheadShadow: 0,
   eyeDim: 0,
@@ -239,6 +242,8 @@ async function mountPsdBuffer(buffer: ArrayBuffer, displayLabel: string, fileNam
   const seq = ++loadSequence;
   setStatus('loading', `${displayLabel} を読み込んでいます...`);
   showOverlay('読み込み中...', `${displayLabel} を準備しています。`);
+  resetCameraGestures();
+  canvas.classList.remove('camera-ready');
 
   if (avatar) {
     avatar.dispose();
@@ -256,6 +261,9 @@ async function mountPsdBuffer(buffer: ArrayBuffer, displayLabel: string, fileNam
     probeExpressionAvailability(loaded);
     rebuildActionButtons(loaded);
     applyCurrentControls(loaded);
+    state.manualCamera = null;
+    syncPressedButtons(cameraButtons, state.cameraPreset, 'data-camera');
+    canvas.classList.add('camera-ready');
     hideOverlay();
     setStatus('ready', `表示中：${displayLabel}`);
     renderCodePanel();
@@ -359,9 +367,16 @@ stageViewport.addEventListener('drop', event => {
   }
 });
 
+const resetCameraGestures = bindCameraGestures(canvas, () => avatar, camera => {
+  state.manualCamera = camera;
+  state.lastCommand = 'camera';
+  syncPressedButtons(cameraButtons, null, 'data-camera');
+  renderCodePanel();
+});
+
 // Pointer look follow
 stageViewport.addEventListener('pointermove', event => {
-  if (!state.lookFollow || !avatar) return;
+  if (!state.lookFollow || !avatar || event.pointerType === 'touch') return;
   const rect = stageViewport.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
   const x = Math.max(-1, Math.min(1, ((event.clientX - rect.left) / rect.width) * 2 - 1));
@@ -429,16 +444,20 @@ actionSpeedInput.addEventListener('input', () => {
   renderCodePanel();
 });
 
-for (const btn of cameraButtons) {
-  btn.addEventListener('click', () => {
-    const preset = btn.dataset.camera as CameraPresetId;
-    state.cameraPreset = preset;
-    state.lastCommand = 'camera';
-    syncPressedButtons(cameraButtons, preset, 'data-camera');
-    avatar?.setCameraPreset(preset, { duration: 0.45 });
-    renderCodePanel();
-  });
+function selectCameraPreset(preset: CameraPresetId) {
+  resetCameraGestures();
+  state.cameraPreset = preset;
+  state.manualCamera = null;
+  state.lastCommand = 'camera';
+  syncPressedButtons(cameraButtons, preset, 'data-camera');
+  avatar?.setCameraPreset(preset, { duration: 0.45 });
+  renderCodePanel();
 }
+
+for (const btn of cameraButtons) {
+  btn.addEventListener('click', () => selectCameraPreset(btn.dataset.camera as CameraPresetId));
+}
+resetCameraBtn.addEventListener('click', () => selectCameraPreset('full'));
 
 foreheadShadowInput.addEventListener('input', () => {
   const v = Number(foreheadShadowInput.value);

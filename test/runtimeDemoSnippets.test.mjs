@@ -8,6 +8,7 @@ const baseState = {
   action: null,
   actionSpeed: 1,
   cameraPreset: 'full',
+  manualCamera: null,
   lookFollow: true,
   foreheadShadow: 0,
   eyeDim: 0,
@@ -32,6 +33,20 @@ test('live snippet reflects selected expression, action speed, camera, and highl
   assert.match(snippet.code, /avatar\.setCameraPreset\('bust', \{ duration: 0\.45 \}\);/);
   const lines = snippet.code.split('\n');
   assert.ok(snippet.highlightLine && lines[snippet.highlightLine - 1].includes("avatar.setAction('hop'"));
+});
+
+test('live snippet shows and highlights the manual camera position', () => {
+  const snippet = buildSnippet('live', {
+    ...baseState,
+    cameraPreset: 'face',
+    manualCamera: { x: -0.125, y: 1.1, scale: 1.75 },
+    lastCommand: 'camera',
+  });
+  assert.doesNotMatch(snippet.code, /setCameraPreset/);
+  assert.equal(
+    snippet.code.split('\n')[snippet.highlightLine - 1],
+    'avatar.setCamera({ x: -0.125, y: 1.1, scale: 1.75, duration: 0, allowExtendedOffsets: true });',
+  );
 });
 
 test('live snippet includes optional mood, motion, wind, and voice calls only when active or changed', () => {

@@ -295,6 +295,15 @@ a:hover {
   width: 100%;
   height: 100%;
   display: block;
+  touch-action: none;
+}
+
+#avatar-canvas.camera-ready {
+  cursor: grab;
+}
+
+#avatar-canvas.camera-dragging {
+  cursor: grabbing;
 }
 
 .stage-overlay {

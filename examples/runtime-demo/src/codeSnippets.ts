@@ -11,6 +11,11 @@ export type ExpressionId =
 
 export type CameraPresetId = 'full' | 'bust' | 'face';
 export type SnippetTab = 'live' | 'quickstart' | 'voice' | 'actions';
+export interface CameraPosition {
+  x: number;
+  y: number;
+  scale: number;
+}
 
 export interface DemoCodeState {
   modelFileName: string;
@@ -18,6 +23,7 @@ export interface DemoCodeState {
   action: string | null;
   actionSpeed: number;
   cameraPreset: CameraPresetId;
+  manualCamera: CameraPosition | null;
   lookFollow: boolean;
   foreheadShadow: number;
   eyeDim: number;
@@ -155,7 +161,16 @@ export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSn
     pushCommand('avatar.setAction(null);', 'action');
   }
 
-  pushCommand(`avatar.setCameraPreset('${state.cameraPreset}', { duration: 0.45 });`, 'camera');
+  if (state.manualCamera) {
+    const { x, y, scale } = state.manualCamera;
+    const [offsetX, offsetY, zoom] = [x, y, scale].map(value => Number(value.toFixed(4)));
+    pushCommand(
+      `avatar.setCamera({ x: ${offsetX}, y: ${offsetY}, scale: ${zoom}, duration: 0, allowExtendedOffsets: true });`,
+      'camera',
+    );
+  } else {
+    pushCommand(`avatar.setCameraPreset('${state.cameraPreset}', { duration: 0.45 });`, 'camera');
+  }
 
   if (state.lookFollow) {
     pushCommand('avatar.setLookTarget({ x: pointerX, y: pointerY }); // 画面上のカーソルを追従', 'look');
@@ -188,7 +203,7 @@ export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSn
 
   return {
     title: 'いまの操作のコード',
-    description: '上のボタンやスライダーを操作すると、対応するコードがリアルタイムに更新されます。',
+    description: 'キャラクターを動かしたり、ボタンやスライダーを操作したりすると、対応するコードが表示されます。',
     code: lines.join('\n'),
     highlightLine: highlight ?? 6,
   };
