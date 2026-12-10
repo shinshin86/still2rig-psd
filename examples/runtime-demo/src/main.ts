@@ -7,26 +7,20 @@ import {
   type ExpressionId,
   type SnippetTab,
 } from './codeSnippets';
-import { createVoiceController } from './voiceDemo';
+import { dictionaries, message, selectLocale, type Locale, type LocalizedText, type MessageKey } from './i18n';
+import { createVoiceController, VoiceDemoError } from './voiceDemo';
 
-interface ShowcaseModel {
-  id: 'starry' | 'gothic';
-  label: string;
-  fileName: string;
-}
-
-const MODELS: Record<'starry' | 'gothic', ShowcaseModel> = {
+const MODELS = {
   starry: {
-    id: 'starry',
-    label: 'ミコ（アイドル衣装）',
+    label: message('modelStarry'),
     fileName: 'miko-starry-idol.psd',
   },
   gothic: {
-    id: 'gothic',
-    label: 'ミコ（ゴスロリ衣装）',
+    label: message('modelGothic'),
     fileName: 'miko-gothic-lolita.psd',
   },
 };
+type ModelId = keyof typeof MODELS;
 
 const EXPRESSION_IDS: ExpressionId[] = [
   'neutral',
@@ -45,11 +39,31 @@ const MODEL_BASE_URL = ((import.meta as unknown as { env?: Record<string, string
 const VOICE_BASE_URL = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_VOICE_BASE_URL || './voice')
   .replace(/\/+$/, '');
 const VOICE_LINES = [
-  { file: 'miko-hello.wav', text: 'こんにちは、ミコだよ！今日も一緒に楽しもうね。' },
-  { file: 'miko-one-picture.wav', text: 'この動き、ぜんぶ一枚の絵から作ってるんだよ。' },
-  { file: 'miko-lipsync.wav', text: '声に合わせて、口もちゃんと動くでしょ？' },
-];
+  { file: 'miko-hello.wav', key: 'lineHello' },
+  { file: 'miko-one-picture.wav', key: 'lineIllustration' },
+  { file: 'miko-lipsync.wav', key: 'lineLipSync' },
+] as const;
+type VoiceLineKey = typeof VOICE_LINES[number]['key'];
 let nextVoiceLine = 0;
+
+const localeStorageKey = 'still2rig-demo-language';
+function readSavedLocale() {
+  try {
+    return localStorage.getItem(localeStorageKey);
+  } catch {
+    return null;
+  }
+}
+
+let locale = selectLocale(new URL(location.href).searchParams.get('lang'), readSavedLocale(), navigator.language);
+let statusMessage = message('statusInitial');
+let overlayHeading = message('loadingTitle');
+let overlayDetail = message('loadingInitial');
+let voiceNoteKey: MessageKey = 'voiceInstructions';
+let voiceLineKey: VoiceLineKey | null = null;
+let voiceMeterKey: MessageKey = 'voiceIdle';
+let copyLabel: MessageKey = 'copyCode';
+let copyTimer = 0;
 
 const canvas = document.querySelector<HTMLCanvasElement>('#avatar-canvas')!;
 const stageViewport = document.querySelector<HTMLDivElement>('#stage-viewport')!;
@@ -86,6 +100,7 @@ const codeOutput = document.querySelector<HTMLElement>('#code-output')!;
 const copyCodeBtn = document.querySelector<HTMLButtonElement>('#copy-code-btn')!;
 
 const modelButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-model]'));
+const languageButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-language]'));
 const bgButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-bg]'));
 const exprButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-expr]'));
 const cameraButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-camera]'));
@@ -113,14 +128,17 @@ const state: DemoCodeState = {
   lastCommand: null,
 };
 
-function setStatus(kind: 'ready' | 'loading' | 'error', text: string) {
+function setStatus(kind: 'ready' | 'loading' | 'error', text: LocalizedText) {
   statusDot.className = `status-dot${kind === 'ready' ? '' : ` ${kind}`}`;
-  statusText.textContent = text;
+  statusMessage = text;
+  statusText.textContent = text(locale);
 }
 
-function showOverlay(title: string, message: string, showPicker = false) {
-  overlayTitle.textContent = title;
-  overlayMessage.textContent = message;
+function showOverlay(title: MessageKey, detail: LocalizedText, showPicker = false) {
+  overlayHeading = message(title);
+  overlayDetail = detail;
+  overlayTitle.textContent = overlayHeading(locale);
+  overlayMessage.textContent = detail(locale);
   overlayOpenBtn.hidden = !showPicker;
   stageOverlay.hidden = false;
 }
@@ -167,7 +185,7 @@ function highlightLineTokens(rawLine: string): string {
 }
 
 function renderCodePanel() {
-  const snippet = buildSnippet(activeTab, state);
+  const snippet = buildSnippet(activeTab, state, locale);
   currentSnippetCode = snippet.code;
   codeDesc.textContent = snippet.description;
   const lines = snippet.code.split('\n');
@@ -187,10 +205,10 @@ function syncPressedButtons(buttons: HTMLButtonElement[], matchValue: string | n
 
 function rebuildActionButtons(loaded: PsdAvatar) {
   const items = loaded.getAvailableActions();
-  const labelMap: Record<string, string> = {
-    hop: 'ぴょんぴょん',
-    groove: 'リズムに乗る',
-    wave: '手を振る',
+  const labelMap: Partial<Record<string, MessageKey>> = {
+    hop: 'actionHop',
+    groove: 'actionGroove',
+    wave: 'actionWave',
   };
   actionGrid.innerHTML = '';
 
@@ -198,7 +216,8 @@ function rebuildActionButtons(loaded: PsdAvatar) {
   noneBtn.type = 'button';
   noneBtn.className = 'ctrl-btn';
   noneBtn.dataset.action = '';
-  noneBtn.textContent = 'なし';
+  noneBtn.dataset.i18n = 'actionNone';
+  noneBtn.textContent = dictionaries[locale].actionNone;
   noneBtn.setAttribute('aria-pressed', String(state.action === null));
   actionGrid.appendChild(noneBtn);
 
@@ -208,7 +227,9 @@ function rebuildActionButtons(loaded: PsdAvatar) {
     btn.type = 'button';
     btn.className = 'ctrl-btn';
     btn.dataset.action = item.id;
-    btn.textContent = labelMap[item.id] ?? item.label;
+    const key = labelMap[item.id];
+    if (key) btn.dataset.i18n = key;
+    btn.textContent = key ? dictionaries[locale][key] : item.label;
     btn.setAttribute('aria-pressed', String(state.action === item.id));
     actionGrid.appendChild(btn);
   }
@@ -238,10 +259,10 @@ function applyCurrentControls(loaded: PsdAvatar) {
   if (!state.lookFollow) loaded.setLookTarget(null);
 }
 
-async function mountPsdBuffer(buffer: ArrayBuffer, displayLabel: string, fileName: string) {
+async function mountPsdBuffer(buffer: ArrayBuffer, model: string | LocalizedText, fileName: string) {
   const seq = ++loadSequence;
-  setStatus('loading', `${displayLabel} を読み込んでいます...`);
-  showOverlay('読み込み中...', `${displayLabel} を準備しています。`);
+  setStatus('loading', message('statusLoading', { model }));
+  showOverlay('loadingTitle', message('loadingModel', { model }));
   resetCameraGestures();
   canvas.classList.remove('camera-ready');
 
@@ -265,41 +286,40 @@ async function mountPsdBuffer(buffer: ArrayBuffer, displayLabel: string, fileNam
     syncPressedButtons(cameraButtons, state.cameraPreset, 'data-camera');
     canvas.classList.add('camera-ready');
     hideOverlay();
-    setStatus('ready', `表示中：${displayLabel}`);
+    setStatus('ready', message('statusReady', { model }));
     renderCodePanel();
-  } catch (err) {
+  } catch {
     if (seq !== loadSequence) return;
-    const reason = err instanceof Error ? err.message : 'PSD の読み込みに失敗しました。';
-    setStatus('error', '読み込みできませんでした');
-    showOverlay('PSD を表示できませんでした', reason, true);
+    setStatus('error', message('statusPsdError'));
+    showOverlay('psdErrorTitle', message('psdErrorMessage'), true);
   }
 }
 
-async function loadPresetModel(id: 'starry' | 'gothic') {
+async function loadPresetModel(id: ModelId) {
   const spec = MODELS[id];
   syncPressedButtons(modelButtons, id, 'data-model');
   const url = `${MODEL_BASE_URL}/${spec.fileName}`;
   const seq = ++loadSequence;
-  setStatus('loading', `${spec.label} を取得しています...`);
-  showOverlay('読み込み中...', `${spec.label} の PSD を読み込んでいます。`);
+  setStatus('loading', message('statusFetching', { model: spec.label }));
+  showOverlay('loadingTitle', message('loadingFetch', { model: spec.label }));
 
   try {
     const response = await fetch(url);
     if (!response.ok) {
-      throw new Error(
-        `見本の PSD（${spec.fileName}）が見つかりませんでした。手元の PSD ファイルをここにドラッグして開いてください。`,
-      );
+      if (seq !== loadSequence) return;
+      setStatus('error', message('statusSampleError'));
+      showOverlay('sampleErrorTitle', message('sampleFileMissing', { file: spec.fileName }), true);
+      return;
     }
     const buffer = await response.arrayBuffer();
     if (seq !== loadSequence) return;
     // Reset sequence back one so mountPsdBuffer's increment matches cleanly
     loadSequence -= 1;
     await mountPsdBuffer(buffer, spec.label, spec.fileName);
-  } catch (err) {
+  } catch {
     if (seq !== loadSequence) return;
-    const msg = err instanceof Error ? err.message : '見本の PSD を読み込めませんでした。';
-    setStatus('error', '見本の PSD がありません');
-    showOverlay('見本の PSD が見つかりません', msg, true);
+    setStatus('error', message('statusSampleError'));
+    showOverlay('sampleErrorTitle', message('sampleErrorMessage'), true);
   }
 }
 
@@ -314,31 +334,109 @@ function updateVoiceButtons() {
   state.voiceActive = active !== 'none';
   sampleVoiceBtn.setAttribute('aria-pressed', String(active === 'sample'));
   sampleVoiceBtn.classList.toggle('recording', active === 'sample');
-  sampleVoiceBtn.textContent = active === 'sample' ? '話すのを止める' : 'ミコの声で話す';
 
   micVoiceBtn.setAttribute('aria-pressed', String(active === 'mic'));
   micVoiceBtn.classList.toggle('recording', active === 'mic');
-  micVoiceBtn.textContent = active === 'mic' ? 'マイクを止める' : '自分の声で口を動かす';
 
   if (active === 'none') {
     voiceMeterFill.style.width = '0%';
-    voiceMeterLabel.textContent = '待機中';
+    voiceMeterKey = 'voiceIdle';
     avatar?.setVoiceMouth(null);
   }
+  renderVoiceText();
   renderCodePanel();
 }
 
 function onVoiceFrame(frame: { openness: number; form: number; level: number }) {
   avatar?.setVoiceMouth(frame.openness, frame.form);
   voiceMeterFill.style.width = `${Math.round(frame.level * 100)}%`;
-  const shape = frame.form > 0.25 ? '丸め（う・お）' : frame.form < -0.25 ? '横開き（い・え）' : 'あけ（あ）';
-  voiceMeterLabel.textContent = frame.openness > 0.03 ? shape : '無音';
+  const shape = frame.form > 0.25 ? 'voiceRounded' : frame.form < -0.25 ? 'voiceSpread' : 'voiceOpen';
+  const label = frame.openness > 0.03 ? shape : 'voiceSilent';
+  if (label !== voiceMeterKey) {
+    voiceMeterKey = label;
+    voiceMeterLabel.textContent = dictionaries[locale][voiceMeterKey];
+  }
+}
+
+function renderVoiceNote() {
+  if (!voiceLineKey) {
+    voiceNote.textContent = dictionaries[locale][voiceNoteKey];
+    return;
+  }
+
+  const original = document.createElement('span');
+  original.lang = 'ja';
+  original.textContent = `「${dictionaries.ja[voiceLineKey]}」`;
+  voiceNote.replaceChildren(original);
+  if (locale === 'en') {
+    voiceNote.append(document.createElement('br'), dictionaries.en[voiceLineKey]);
+  }
+}
+
+function showVoiceNote(key: MessageKey) {
+  voiceLineKey = null;
+  voiceNoteKey = key;
+  renderVoiceNote();
+}
+
+function renderVoiceText() {
+  const text = dictionaries[locale];
+  const active = voice.isActive();
+  sampleVoiceBtn.textContent = active === 'sample' ? text.voiceStop : text.voicePlay;
+  micVoiceBtn.textContent = active === 'mic' ? text.micStop : text.micStart;
+  voiceMeterLabel.textContent = text[voiceMeterKey];
+  renderVoiceNote();
+}
+
+function renderSpeedLabel() {
+  const percent = `${Math.round(state.actionSpeed * 100)}%`;
+  actionSpeedLabel.textContent = message('speedBadge', { percent })(locale);
+}
+
+function renderLanguage() {
+  const text = dictionaries[locale];
+  document.documentElement.lang = locale;
+  document.title = text.pageTitle;
+  for (const element of document.querySelectorAll<HTMLElement>('[data-i18n]')) {
+    const key = element.dataset.i18n as MessageKey;
+    element.textContent = text[key];
+  }
+  for (const element of document.querySelectorAll<HTMLElement>('[data-i18n-aria]')) {
+    const key = element.dataset.i18nAria as MessageKey;
+    element.setAttribute('aria-label', text[key]);
+  }
+  syncPressedButtons(languageButtons, locale, 'data-language');
+  statusText.textContent = statusMessage(locale);
+  overlayTitle.textContent = overlayHeading(locale);
+  overlayMessage.textContent = overlayDetail(locale);
+  copyCodeBtn.textContent = text[copyLabel];
+  renderSpeedLabel();
+  renderVoiceText();
+  renderCodePanel();
 }
 
 // Event bindings
+function changeLanguage(next: Locale) {
+  if (next === locale) return;
+  locale = next;
+  try {
+    localStorage.setItem(localeStorageKey, locale);
+  } catch {
+    // The URL still records the choice when storage is unavailable.
+  }
+  const url = new URL(location.href);
+  url.searchParams.set('lang', locale);
+  history.replaceState(history.state, '', url);
+  renderLanguage();
+}
+
+for (const button of languageButtons) {
+  button.addEventListener('click', () => changeLanguage(button.dataset.language as Locale));
+}
+
 for (const btn of modelButtons) {
   btn.addEventListener('click', () => {
-    const id = btn.dataset.model as 'starry' | 'gothic';
+    const id = btn.dataset.model as ModelId;
     void loadPresetModel(id);
   });
 }
@@ -434,9 +532,8 @@ actionGrid.addEventListener('click', event => {
 actionSpeedInput.addEventListener('input', () => {
   const speed = Number(actionSpeedInput.value);
   state.actionSpeed = speed;
-  const pct = `${Math.round(speed * 100)}%`;
-  actionSpeedOutput.textContent = pct;
-  actionSpeedLabel.textContent = `速さ ${pct}`;
+  actionSpeedOutput.textContent = `${Math.round(speed * 100)}%`;
+  renderSpeedLabel();
   if (avatar && state.action) {
     avatar.setAction(state.action, { speed });
   }
@@ -525,15 +622,16 @@ sampleVoiceBtn.addEventListener('click', async () => {
   try {
     const line = VOICE_LINES[nextVoiceLine];
     nextVoiceLine = (nextVoiceLine + 1) % VOICE_LINES.length;
-    voiceNote.textContent = `「${line.text}」`;
+    voiceLineKey = line.key;
+    renderVoiceNote();
     state.lastCommand = 'voice';
     await voice.startClip(`${VOICE_BASE_URL}/${line.file}`, onVoiceFrame, () => {
-      voiceNote.textContent = 'もう一度押すと、別のセリフを話します。';
+      showVoiceNote('voiceAnotherLine');
       updateVoiceButtons();
     });
     updateVoiceButtons();
   } catch (err) {
-    voiceNote.textContent = err instanceof Error ? err.message : '音声を再生できませんでした。';
+    showVoiceNote(err instanceof VoiceDemoError ? err.key : 'voiceError');
     updateVoiceButtons();
   }
 });
@@ -541,25 +639,22 @@ sampleVoiceBtn.addEventListener('click', async () => {
 micVoiceBtn.addEventListener('click', async () => {
   if (voice.isActive() === 'mic') {
     voice.stop();
-    voiceNote.textContent = 'マイクを止めました。';
+    showVoiceNote('micStopped');
     state.lastCommand = 'voice';
     updateVoiceButtons();
     return;
   }
   try {
-    voiceNote.textContent = 'マイクの声に合わせて口を動かしています。声はこのブラウザの中だけで使い、どこにも送りません。';
+    showVoiceNote('micListening');
     state.lastCommand = 'voice';
     await voice.startMic(onVoiceFrame, () => {
       updateVoiceButtons();
     });
     updateVoiceButtons();
   } catch (err) {
-    voiceNote.textContent =
-      err instanceof Error && err.name === 'NotAllowedError'
-        ? 'マイクが使えませんでした。ブラウザでこのページのマイクを許可すると試せます。'
-        : err instanceof Error
-          ? err.message
-          : 'マイクを使い始められませんでした。';
+    const key = err instanceof VoiceDemoError ? err.key
+      : err instanceof Error && err.name === 'NotAllowedError' ? 'micPermission' : 'micError';
+    showVoiceNote(key);
     updateVoiceButtons();
   }
 });
@@ -577,18 +672,18 @@ for (const btn of tabButtons) {
 copyCodeBtn.addEventListener('click', async () => {
   try {
     await navigator.clipboard.writeText(currentSnippetCode);
-    copyCodeBtn.textContent = 'コピーしました';
-    copyCodeBtn.classList.add('copied');
-    window.setTimeout(() => {
-      copyCodeBtn.textContent = 'コードをコピー';
-      copyCodeBtn.classList.remove('copied');
-    }, 1600);
+    copyLabel = 'copyDone';
   } catch {
-    copyCodeBtn.textContent = 'コピーできませんでした';
-    window.setTimeout(() => {
-      copyCodeBtn.textContent = 'コードをコピー';
-    }, 1600);
+    copyLabel = 'copyError';
   }
+  copyCodeBtn.textContent = dictionaries[locale][copyLabel];
+  copyCodeBtn.classList.toggle('copied', copyLabel === 'copyDone');
+  window.clearTimeout(copyTimer);
+  copyTimer = window.setTimeout(() => {
+    copyLabel = 'copyCode';
+    copyCodeBtn.textContent = dictionaries[locale].copyCode;
+    copyCodeBtn.classList.remove('copied');
+  }, 1600);
 });
 
 window.addEventListener('pagehide', event => {
@@ -600,5 +695,5 @@ window.addEventListener('pagehide', event => {
 });
 
 // Boot
-renderCodePanel();
+renderLanguage();
 void loadPresetModel('starry');

@@ -59,11 +59,11 @@ a:hover {
 
 /* Header */
 .topbar {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "brand language";
   align-items: center;
-  justify-content: space-between;
-  gap: 14px;
+  gap: 10px 20px;
   padding: 14px 18px;
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -73,6 +73,7 @@ a:hover {
 }
 
 .brand {
+  grid-area: brand;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -81,6 +82,7 @@ a:hover {
 .brand-row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 10px;
 }
 
@@ -109,11 +111,53 @@ a:hover {
   color: var(--text-muted);
 }
 
-.model-switcher {
+.header-control-label {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.language-control {
+  grid-area: language;
+  justify-self: end;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.language-switcher {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid #35505e;
+  border-radius: 6px;
+  background: #101d26;
+}
+
+.language-option {
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: #adbfcb;
+  font: 600 0.75rem/1.25 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.language-option:hover {
+  background: #263f4b;
+}
+
+.language-option[aria-pressed="true"] {
+  background: #a5e0d5;
+  color: #132e30;
+}
+
+.language-option:focus-visible {
+  outline: 2px solid #c1f1e9;
+  outline-offset: 2px;
 }
 
 .pill-btn {
@@ -175,6 +219,49 @@ a:hover {
   flex-direction: column;
 }
 
+.model-switcher {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.model-tab {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  padding: 9px 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font: 600 0.81rem/1.4 var(--font-sans);
+  cursor: pointer;
+}
+
+.model-tab:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+}
+
+.model-tab[aria-pressed="true"] {
+  border-bottom-color: #a4b2ff;
+  background: var(--accent-soft);
+  color: #eef0ff;
+}
+
+.model-tab:focus-visible {
+  outline: 2px solid #cdd5ff;
+  outline-offset: -2px;
+}
+
+.model-upload {
+  margin: 0 0 5px auto;
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-size: 0.78rem;
+}
+
 .stage-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -216,6 +303,7 @@ a:hover {
 
 .stage-tools-right {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
 }
@@ -275,20 +363,25 @@ a:hover {
   background: #00d24b;
 }
 
-.stage-viewport.drag-over::after {
-  content: "PSD ファイルをここにドロップして読み込む";
+.stage-drop-message {
+  display: none;
+  pointer-events: none;
   position: absolute;
   inset: 14px;
-  display: flex;
   align-items: center;
   justify-content: center;
   border: 2px dashed #9daaff;
   border-radius: 14px;
   background: rgba(12, 16, 30, 0.82);
   color: #ffffff;
+  text-align: center;
   font-weight: 700;
   font-size: 1.02rem;
   z-index: 5;
+}
+
+.stage-viewport.drag-over .stage-drop-message {
+  display: flex;
 }
 
 #avatar-canvas {
@@ -532,20 +625,27 @@ details.more-drawer summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 
 details.more-drawer summary::-webkit-details-marker {
   display: none;
 }
 
-details.more-drawer summary::after {
-  content: "開く ▾";
+.drawer-open-label,
+.drawer-close-label {
   font-size: 0.76rem;
   color: #9fb0df;
+  white-space: nowrap;
 }
 
-details.more-drawer[open] summary::after {
-  content: "閉じる ▴";
+.drawer-close-label,
+.more-drawer[open] .drawer-open-label {
+  display: none;
+}
+
+.more-drawer[open] .drawer-close-label {
+  display: inline;
 }
 
 details.more-drawer .drawer-body {
@@ -683,6 +783,11 @@ details.more-drawer .drawer-body {
   color: var(--text);
 }
 
+html[lang="en"] .credit-site::before {
+  content: " ";
+  white-space: pre;
+}
+
 .footer-links {
   display: flex;
   flex-wrap: wrap;
@@ -691,7 +796,7 @@ details.more-drawer .drawer-body {
 
 @media (max-width: 980px) {
   .workspace {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .stage-card {
     position: static;
@@ -706,10 +811,40 @@ details.more-drawer .drawer-body {
   .page-shell {
     padding: 12px;
   }
+  .topbar {
+    grid-template-areas: "brand language" "intro intro";
+    gap: 8px 12px;
+  }
+  .brand {
+    display: contents;
+  }
+  .brand-row {
+    grid-area: brand;
+    gap: 4px;
+  }
+  .brand p {
+    grid-area: intro;
+  }
+  .language-control {
+    align-self: start;
+  }
+  .model-upload {
+    margin-left: 0;
+  }
   .expr-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
   .slider-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .topbar {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "language" "brand" "intro";
+  }
+  .badge {
+    white-space: nowrap;
   }
 }

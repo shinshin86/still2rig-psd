@@ -1,3 +1,13 @@
+import type { MessageKey } from './i18n';
+
+type VoiceErrorKey = Extract<MessageKey, 'voiceUnavailable' | 'voiceFileMissing' | 'micUnavailable' | 'micAnalysisUnavailable'>;
+
+export class VoiceDemoError extends Error {
+  constructor(readonly key: VoiceErrorKey) {
+    super(key);
+  }
+}
+
 export interface VoiceSampleFrame {
   openness: number;
   form: number;
@@ -82,9 +92,9 @@ export function createVoiceController(): VoiceController {
     async startClip(url, onFrame, onStop) {
       cleanup(false);
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) throw new Error('このブラウザでは音声を再生できません。');
+      if (!AudioCtx) throw new VoiceDemoError('voiceUnavailable');
       const response = await fetch(url);
-      if (!response.ok) throw new Error('ミコの声のファイルが見つかりませんでした。');
+      if (!response.ok) throw new VoiceDemoError('voiceFileMissing');
       const encoded = await response.arrayBuffer();
       ctx = new AudioCtx();
       if (ctx.state === 'suspended') await ctx.resume();
@@ -110,10 +120,10 @@ export function createVoiceController(): VoiceController {
     async startMic(onFrame, onStop) {
       cleanup(false);
       if (!navigator.mediaDevices?.getUserMedia) {
-        throw new Error('このブラウザではマイク入力を利用できません。');
+        throw new VoiceDemoError('micUnavailable');
       }
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) throw new Error('このブラウザでは音声解析を利用できません。');
+      if (!AudioCtx) throw new VoiceDemoError('micAnalysisUnavailable');
 
       mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       ctx = new AudioCtx();

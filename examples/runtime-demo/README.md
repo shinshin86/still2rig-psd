@@ -26,6 +26,8 @@ and `.still2rig-psd/exports/miko-gothic-lolita.psd` at `/models/*.psd` if they e
 Voice clips are served the same way from `.still2rig-psd/exports/voice/*.wav`
 (`miko-hello.wav`, `miko-one-picture.wav`, `miko-lipsync.wav`).
 You can also drag and drop any Still2Rig `.psd` file onto the stage.
+Use **English** or **日本語** in the header to switch languages without reloading.
+Add `?lang=en` or `?lang=ja` to a link to open the demo in that language.
 
 ## Static build & hosting
 

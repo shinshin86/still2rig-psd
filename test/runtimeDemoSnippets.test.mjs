@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildSnippet } from '../examples/runtime-demo/src/codeSnippets.ts';
+import { dictionaries, selectLocale } from '../examples/runtime-demo/src/i18n.ts';
 
 const baseState = {
   modelFileName: 'miko-starry-idol.psd',
@@ -81,4 +82,32 @@ test('quickstart, voice, and actions tabs produce copyable code using still2rig-
   const voice = buildSnippet('voice', baseState);
   assert.match(voice.code, /createAnalyser\(\)/);
   assert.match(voice.code, /avatar\.setVoiceMouth\(/);
+});
+
+test('the Japanese and English dictionaries have the same message keys', () => {
+  assert.deepEqual(Object.keys(dictionaries.en).sort(), Object.keys(dictionaries.ja).sort());
+});
+
+test('language selection gives the URL priority over storage and the browser language', () => {
+  assert.equal(selectLocale('en', 'ja', 'ja-JP'), 'en');
+  assert.equal(selectLocale('ja', 'en', 'en-US'), 'ja');
+  assert.equal(selectLocale('fr', 'ja', 'en-US'), 'ja');
+  assert.equal(selectLocale(null, 'en', 'ja-JP'), 'en');
+  assert.equal(selectLocale(null, null, 'ja-JP'), 'ja');
+  assert.equal(selectLocale(null, null, 'fr-FR'), 'en');
+});
+
+test('the English snippets translate the prose and comments without changing executable code', () => {
+  for (const tab of ['live', 'quickstart', 'voice', 'actions']) {
+    const state = { ...baseState, voiceActive: true };
+    const japanese = buildSnippet(tab, state, 'ja');
+    const english = buildSnippet(tab, state, 'en');
+    const executable = snippet => snippet.code.split('\n').map(line => line.split('//')[0].trimEnd());
+    assert.notEqual(english.title, japanese.title);
+    assert.notEqual(english.description, japanese.description);
+    assert.match(english.code, /\/\/ [A-Z]/);
+    assert.doesNotMatch(`${english.title} ${english.description} ${english.code}`, /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u);
+    assert.deepEqual(executable(english), executable(japanese));
+    assert.equal(english.highlightLine, japanese.highlightLine);
+  }
 });

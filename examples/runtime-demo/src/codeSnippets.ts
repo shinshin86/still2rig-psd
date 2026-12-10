@@ -1,3 +1,5 @@
+import { dictionaries, type Locale } from './i18n.ts';
+
 export type ExpressionId =
   | 'neutral'
   | 'joy'
@@ -50,13 +52,14 @@ function safeModelUrl(fileName: string): string {
   return `./models/${clean || 'character.psd'}`;
 }
 
-export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSnippet {
+export function buildSnippet(tab: SnippetTab, state: DemoCodeState, locale: Locale = 'ja'): GeneratedSnippet {
+  const text = dictionaries[locale];
   const modelUrl = safeModelUrl(state.modelFileName);
 
   if (tab === 'quickstart') {
     return {
-      title: '基本の読み込み',
-      description: 'PSD ファイルを読み込むだけで、まばたき・呼吸・自然な待機モーションが自動で始まります。',
+      title: text.tabQuickstart,
+      description: text.quickstartDescription,
       highlightLine: 5,
       code: [
         "import { loadAvatar } from 'still2rig-psd-runtime';",
@@ -65,7 +68,7 @@ export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSn
         `const response = await fetch('${modelUrl}');`,
         'const avatar = await loadAvatar(canvas, await response.arrayBuffer());',
         '',
-        '// ページを離れるときに後片付けする',
+        `// ${text.quickstartCleanup}`,
         "window.addEventListener('pagehide', () => avatar.dispose());",
       ].join('\n'),
     };
@@ -73,8 +76,8 @@ export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSn
 
   if (tab === 'voice') {
     return {
-      title: '音声で口を動かす（Web Audio API）',
-      description: '音声の音量と声の明るさ（母音の形）を毎フレーム渡すだけで、自然なリップシンクが動きます。',
+      title: text.voiceSnippetTitle,
+      description: text.voiceSnippetDescription,
       highlightLine: 18,
       code: [
         "import { loadAvatar } from 'still2rig-psd-runtime';",
@@ -82,7 +85,7 @@ export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSn
         `const res = await fetch('${modelUrl}');`,
         "const avatar = await loadAvatar(document.querySelector('#avatar')!, await res.arrayBuffer());",
         '',
-        '// <audio> またはマイク入力を AnalyserNode につなぐ',
+        `// ${text.voiceSnippetInput}`,
         'const ctx = new AudioContext();',
         'const analyser = ctx.createAnalyser();',
         'analyser.fftSize = 512;',
@@ -94,7 +97,7 @@ export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSn
         '  analyser.getByteFrequencyData(freqData);',
         '  const rms = Math.sqrt(timeData.reduce((s, v) => s + ((v - 128) / 128) ** 2, 0) / timeData.length);',
         '  const openness = Math.min(1, Math.max(0, (rms - 0.015) * 4.5));',
-        '  // 高域が多いと横に広がり(-1)、低域中心だと丸い口(+1)に近づける',
+        `  // ${text.voiceSnippetShape}`,
         '  const low = freqData.slice(2, 16).reduce((a, b) => a + b, 0);',
         '  const high = freqData.slice(16, 48).reduce((a, b) => a + b, 0);',
         '  const form = Math.max(-1, Math.min(1, (low - high) / Math.max(low + high, 1) * 1.4));',
@@ -108,8 +111,8 @@ export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSn
 
   if (tab === 'actions') {
     return {
-      title: '表情としぐさの組み合わせ',
-      description: '表情の切り替え・くり返しのしぐさ・映す範囲・視線の向きをすべてコードから制御できます。',
+      title: text.actionsSnippetTitle,
+      description: text.actionsSnippetDescription,
       highlightLine: 6,
       code: [
         "import { loadAvatar } from 'still2rig-psd-runtime';",
@@ -117,18 +120,18 @@ export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSn
         `const res = await fetch('${modelUrl}');`,
         "const avatar = await loadAvatar(document.querySelector('#avatar')!, await res.arrayBuffer());",
         '',
-        "// うれしい表情にして「ぴょんぴょん」を少し速めに再生",
+        `// ${text.actionsSnippetHop}`,
         "avatar.setExpression('joy');",
         "avatar.setAction('hop', { speed: 1.15 });",
         '',
-        '// 上半身にゆっくり寄る（0.45 秒で移動）',
+        `// ${text.actionsSnippetFrame}`,
         "avatar.setCameraPreset('bust', { duration: 0.45 });",
         '',
-        '// 動きや風の強さも好みに調整できる',
+        `// ${text.actionsSnippetTuning}`,
         'avatar.setMotionStyle({ poseStrength: 1.2 });',
         'avatar.setHairMotion({ wind: 1.1 });',
         '',
-        '// 終了時はアクションを止めて自然な待機へ戻す',
+        `// ${text.actionsSnippetIdle}`,
         'setTimeout(() => avatar.setAction(null), 4000);',
       ].join('\n'),
     };
@@ -173,7 +176,7 @@ export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSn
   }
 
   if (state.lookFollow) {
-    pushCommand('avatar.setLookTarget({ x: pointerX, y: pointerY }); // 画面上のカーソルを追従', 'look');
+    pushCommand(`avatar.setLookTarget({ x: pointerX, y: pointerY }); // ${text.liveSnippetFollow}`, 'look');
   } else {
     pushCommand('avatar.setLookTarget(null);', 'look');
   }
@@ -195,15 +198,15 @@ export function buildSnippet(tab: SnippetTab, state: DemoCodeState): GeneratedSn
 
   if (state.voiceActive || state.lastCommand === 'voice') {
     if (state.voiceActive) {
-      pushCommand('avatar.setVoiceMouth(openness, vowelForm); // 音声解析から毎フレーム更新中', 'voice');
+      pushCommand(`avatar.setVoiceMouth(openness, vowelForm); // ${text.liveSnippetVoice}`, 'voice');
     } else {
       pushCommand('avatar.setVoiceMouth(null);', 'voice');
     }
   }
 
   return {
-    title: 'いまの操作のコード',
-    description: 'キャラクターを動かしたり、ボタンやスライダーを操作したりすると、対応するコードが表示されます。',
+    title: text.liveSnippetTitle,
+    description: text.liveSnippetDescription,
     code: lines.join('\n'),
     highlightLine: highlight ?? 6,
   };
