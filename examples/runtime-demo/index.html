@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Still2Rig PSD</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <div class="page-shell">
+      <header class="topbar">
+        <div class="language-control">
+          <span class="header-control-label" data-i18n="languageLabel"></span>
+          <div class="language-switcher" role="group" data-i18n-aria="languageLabel">
+            <button type="button" class="language-option" data-language="ja" lang="ja" aria-pressed="true">日本語</button>
+            <button type="button" class="language-option" data-language="en" lang="en" aria-pressed="false">English</button>
+          </div>
+        </div>
+        <div class="brand">
+          <div class="brand-row">
+            <h1 data-i18n="heading"></h1>
+            <span class="badge" data-i18n="browserBadge"></span>
+          </div>
+          <p data-i18n="intro"></p>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section class="stage-card" data-i18n-aria="stageLabel">
+          <div class="model-switcher" role="group" data-i18n-aria="modelsLabel">
+            <button type="button" class="model-tab" data-model="starry" aria-pressed="true" data-i18n="outfitStarry"></button>
+            <button type="button" class="model-tab" data-model="gothic" aria-pressed="false" data-i18n="outfitGothic"></button>
+            <button type="button" class="pill-btn upload-btn model-upload" id="open-file-btn" data-i18n="openPsd"></button>
+            <input id="psd-file-input" type="file" accept=".psd" hidden />
+          </div>
+          <div class="stage-toolbar">
+            <div class="stage-status">
+              <span class="status-dot loading" id="status-dot"></span>
+              <span id="status-text"></span>
+            </div>
+            <div class="stage-tools-right">
+              <button type="button" class="mini-toggle" id="look-toggle" aria-pressed="true" data-i18n="lookFollow"></button>
+              <button type="button" class="mini-toggle" data-bg="dark" aria-pressed="true" data-i18n="backgroundNone"></button>
+              <button type="button" class="mini-toggle" data-bg="light" aria-pressed="false" data-i18n="backgroundWhite"></button>
+              <button type="button" class="mini-toggle" data-bg="chroma" aria-pressed="false" data-i18n="backgroundGreen"></button>
+            </div>
+          </div>
+
+          <div class="stage-viewport bg-dark" id="stage-viewport">
+            <div class="stage-drop-message" data-i18n="dropTarget" aria-hidden="true"></div>
+            <canvas id="avatar-canvas" data-i18n-aria="canvasLabel"></canvas>
+            <div class="stage-overlay" id="stage-overlay">
+              <h2 id="overlay-title"></h2>
+              <p id="overlay-message"></p>
+              <button type="button" class="pill-btn upload-btn" id="overlay-open-btn" hidden data-i18n="choosePsd"></button>
+            </div>
+          </div>
+
+          <div class="stage-hint">
+            <span data-i18n="cameraHint"></span>
+            <span data-i18n="dropHint"></span>
+          </div>
+        </section>
+
+        <section class="right-column" data-i18n-aria="controlsLabel">
+          <div class="card">
+            <div class="card-head">
+              <h2 data-i18n="expressionsActions"></h2>
+              <span class="card-sub" data-i18n="controlsHint"></span>
+            </div>
+
+            <div class="expr-grid" id="expression-grid" role="group" data-i18n-aria="expressionsLabel">
+              <button type="button" class="ctrl-btn" data-expr="neutral" aria-pressed="true" data-i18n="expressionNeutral"></button>
+              <button type="button" class="ctrl-btn" data-expr="joy" aria-pressed="false" data-i18n="expressionJoy"></button>
+              <button type="button" class="ctrl-btn" data-expr="shy" aria-pressed="false" data-i18n="expressionShy"></button>
+              <button type="button" class="ctrl-btn" data-expr="angry" aria-pressed="false" data-i18n="expressionAngry"></button>
+              <button type="button" class="ctrl-btn" data-expr="sad" aria-pressed="false" data-i18n="expressionSad"></button>
+              <button type="button" class="ctrl-btn" data-expr="surprised" aria-pressed="false" data-i18n="expressionSurprised"></button>
+              <button type="button" class="ctrl-btn" data-expr="flustered" aria-pressed="false" data-i18n="expressionFlustered"></button>
+              <button type="button" class="ctrl-btn" data-expr="unamused" aria-pressed="false" data-i18n="expressionUnamused"></button>
+              <button type="button" class="ctrl-btn" data-expr="wink" aria-pressed="false" data-i18n="expressionWink"></button>
+            </div>
+
+            <div class="card-head">
+              <h2 data-i18n="actionsLabel"></h2>
+              <span class="card-sub" id="action-speed-label"></span>
+            </div>
+            <div class="action-grid" id="action-grid" role="group" data-i18n-aria="actionsLabel">
+              <button type="button" class="ctrl-btn" data-action="" aria-pressed="true" data-i18n="actionNone"></button>
+              <button type="button" class="ctrl-btn" data-action="hop" aria-pressed="false" data-i18n="actionHop"></button>
+              <button type="button" class="ctrl-btn" data-action="groove" aria-pressed="false" data-i18n="actionGroove"></button>
+              <button type="button" class="ctrl-btn" data-action="wave" aria-pressed="false" data-i18n="actionWave"></button>
+            </div>
+
+            <div class="slider-item">
+              <div class="slider-head">
+                <label for="action-speed" data-i18n="actionSpeed"></label>
+                <output id="action-speed-output" for="action-speed">100%</output>
+              </div>
+              <input id="action-speed" type="range" min="0.5" max="2" step="0.05" value="1" />
+            </div>
+
+            <div class="card-head">
+              <h2 data-i18n="framingLabel"></h2>
+              <button type="button" class="mini-toggle" id="reset-camera-btn" data-i18n="framingReset"></button>
+            </div>
+            <div class="camera-row" role="group" data-i18n-aria="framingLabel">
+              <button type="button" class="ctrl-btn" data-camera="full" aria-pressed="true" data-i18n="framingFull"></button>
+              <button type="button" class="ctrl-btn" data-camera="bust" aria-pressed="false" data-i18n="framingBust"></button>
+              <button type="button" class="ctrl-btn" data-camera="face" aria-pressed="false" data-i18n="framingFace"></button>
+            </div>
+
+            <details class="more-drawer">
+              <summary>
+                <span data-i18n="tuning"></span>
+                <span class="drawer-open-label" data-i18n="tuningOpen" aria-hidden="true"></span>
+                <span class="drawer-close-label" data-i18n="tuningClose" aria-hidden="true"></span>
+              </summary>
+              <div class="drawer-body">
+                <div class="slider-grid">
+                  <div class="slider-item">
+                    <div class="slider-head">
+                      <label for="forehead-shadow" data-i18n="foreheadShadow"></label>
+                      <output id="forehead-shadow-output" for="forehead-shadow">0%</output>
+                    </div>
+                    <input id="forehead-shadow" type="range" min="0" max="1" step="0.05" value="0" />
+                  </div>
+                  <div class="slider-item">
+                    <div class="slider-head">
+                      <label for="eye-dim" data-i18n="eyeDim"></label>
+                      <output id="eye-dim-output" for="eye-dim">0%</output>
+                    </div>
+                    <input id="eye-dim" type="range" min="0" max="1" step="0.05" value="0" />
+                  </div>
+                  <div class="slider-item">
+                    <div class="slider-head">
+                      <label for="pose-strength" data-i18n="poseStrength"></label>
+                      <output id="pose-strength-output" for="pose-strength">100%</output>
+                    </div>
+                    <input id="pose-strength" type="range" min="0.3" max="1.5" step="0.05" value="1" />
+                  </div>
+                  <div class="slider-item">
+                    <div class="slider-head">
+                      <label for="hair-wind" data-i18n="hairWind"></label>
+                      <output id="hair-wind-output" for="hair-wind">100%</output>
+                    </div>
+                    <input id="hair-wind" type="range" min="0" max="2" step="0.05" value="1" />
+                  </div>
+                </div>
+                <button type="button" class="mini-toggle" id="reset-tuning-btn" data-i18n="tuningReset"></button>
+              </div>
+            </details>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h2 data-i18n="voiceHeading"></h2>
+              <span class="card-sub" data-i18n="voicePrivacy"></span>
+            </div>
+            <div class="voice-controls">
+              <button type="button" class="ctrl-btn voice-btn" id="sample-voice-btn" aria-pressed="false"></button>
+              <button type="button" class="ctrl-btn voice-btn" id="mic-voice-btn" aria-pressed="false"></button>
+            </div>
+            <div class="meter-wrap">
+              <div class="meter-track" aria-hidden="true">
+                <div class="meter-fill" id="voice-meter-fill"></div>
+              </div>
+              <span class="meter-label" id="voice-meter-label"></span>
+            </div>
+            <p class="inline-note" id="voice-note"></p>
+          </div>
+
+          <div class="card code-card">
+            <div class="card-head">
+              <h2 data-i18n="codeHeading"></h2>
+              <button type="button" class="copy-btn" id="copy-code-btn"></button>
+            </div>
+            <div class="code-tabs" role="tablist" data-i18n-aria="codeTabsLabel">
+              <button type="button" class="tab-btn" role="tab" data-tab="live" aria-selected="true" data-i18n="tabLive"></button>
+              <button type="button" class="tab-btn" role="tab" data-tab="quickstart" aria-selected="false" data-i18n="tabQuickstart"></button>
+              <button type="button" class="tab-btn" role="tab" data-tab="voice" aria-selected="false" data-i18n="tabVoice"></button>
+              <button type="button" class="tab-btn" role="tab" data-tab="actions" aria-selected="false" data-i18n="expressionsActions"></button>
+            </div>
+            <p class="code-desc" id="code-desc"></p>
+            <div class="code-box">
+              <pre class="code-pre"><code id="code-output"></code></pre>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <div>
+          <strong data-i18n="creditLabel"></strong>
+          <span data-i18n="creditBeforeLink"></span><span class="credit-site"><a href="https://miko.aituberonair.com/" target="_blank" rel="noopener noreferrer" data-i18n="creditLink"></a><span data-i18n="creditAfterLink"></span></span>
+          <span data-i18n="creditDetails"></span>
+        </div>
+        <div class="footer-links">
+          <a href="https://github.com/shinshin86/still2rig-psd" target="_blank" rel="noopener noreferrer" data-i18n="githubLink"></a>
+          <span data-i18n="license"></span>
+        </div>
+      </footer>
+    </div>
+
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

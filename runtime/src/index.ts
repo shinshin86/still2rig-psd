@@ -20,11 +20,16 @@ export const loadAvatar: typeof LoadAvatar = async (canvas, psd) => {
     setCameraPreset(preset, options) {
       avatar.setCameraPreset(preset, options?.duration);
     },
-    setCamera({ x, y, scale, duration }) {
+    setCamera({ x, y, scale, duration, allowExtendedOffsets }) {
+      const limit = allowExtendedOffsets ? 2 : 1;
       const pixels = (value: number | undefined, extent: number) =>
-        value !== undefined && Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) * extent : undefined;
+        value !== undefined && Number.isFinite(value) ? Math.max(-limit, Math.min(limit, value)) * extent : undefined;
       avatar.setCameraView({ offsetX: pixels(x, canvas.width), offsetY: pixels(y, canvas.height), scale },
         Number.isFinite(duration) ? duration : 0);
+    },
+    getCamera() {
+      const { offsetX, offsetY, scale } = avatar.getViewTransform();
+      return { x: offsetX / canvas.width, y: offsetY / canvas.height, scale };
     },
     setMoodEffects(effects) {
       for (const key of ['foreheadShadow', 'eyeDim'] as const) {

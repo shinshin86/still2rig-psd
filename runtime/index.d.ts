@@ -20,9 +20,12 @@ export interface PsdAvatar {
   getAvailableActions(): Array<{ id: string; label: string; custom: boolean }>;
   /** Frame the full character, bust, or face. Eases over 0.42 seconds by default, or snaps at 0. */
   setCameraPreset(preset: 'full' | 'bust' | 'face', options?: { duration?: number }): void;
-  /** Set offsets as canvas fractions (−1 to 1) and scale (0.5–3). Omitted values retain their current position.
-   * Omit duration for an immediate update, or pass seconds such as 0.4 for easing. */
-  setCamera(view: { x?: number; y?: number; scale?: number; duration?: number }): void;
+  /** Set offsets as canvas fractions (−1 to 1 by default) and scale (0.5–3).
+   * Pass allowExtendedOffsets to accept offsets beyond ±1 when continuing from a preset.
+   * Omitted offsets and scale retain their current values. Duration is in seconds and defaults to 0. */
+  setCamera(view: { x?: number; y?: number; scale?: number; duration?: number; allowExtendedOffsets?: boolean }): void;
+  /** Read the current offsets as canvas fractions and scale, including during a transition. */
+  getCamera(): { x: number; y: number; scale: number };
   /** Set forehead shadow and iris dimming from 0 to 1. Omitted effects retain their current strength. */
   setMoodEffects(effects: { foreheadShadow?: number; eyeDim?: number }): void;
   /** Change posture response (0–1), travel (0–1.5), secondary settling (0–1), and expressive motion (0–1).

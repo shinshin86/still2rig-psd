@@ -27,8 +27,10 @@ function axisTarget(
 ): number | null {
   const frameStart = (viewport - model * fitScale) / 2;
   const drawingStart = frameStart + ((1 - zoom) * model / 2 + pan) * fitScale;
-  const near = Math.max(0, frameStart, drawingStart);
-  const far = Math.min(viewport, viewport - frameStart, drawingStart + model * fitScale * zoom);
+  // The extended renderer may widen the canvas beyond the PSD frame so zoomed
+  // arms stay visible; any drawn pixel inside the visible canvas can be looked at.
+  const near = Math.max(0, drawingStart);
+  const far = Math.min(viewport, drawingStart + model * fitScale * zoom);
   if (far <= near || pointer < near || pointer > far) return null;
   const origin = drawingStart + center * zoom * fitScale;
   const delta = pointer - origin;

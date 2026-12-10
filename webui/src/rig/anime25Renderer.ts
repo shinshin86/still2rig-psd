@@ -834,8 +834,9 @@ function createRenderer(
   const locUseEyeMask=getUniformLocation(gl,program,'uUseEyeMask');
   const locLashTrim=getUniformLocation(gl,program,'uLashTrim');
   const locEyeMaskTexel=getUniformLocation(gl,program,'uEyeMaskTexel');
+  const locMaskResolution=getUniformLocation(gl,program,'uMaskResolution');
   gl.uniform1i(getUniformLocation(gl,program,'uEyeMask'),1);
-  gl.uniform2f(getUniformLocation(gl,program,'uMaskResolution'),rig.canvas.w,rig.canvas.h);
+  gl.uniform2f(locMaskResolution,rig.canvas.w,rig.canvas.h);
 
   gl.enableVertexAttribArray(locPos);
   gl.enableVertexAttribArray(locUV);
@@ -1079,6 +1080,33 @@ function createRenderer(
 
   canvas.width = canvasWidth;
   canvas.height = canvasHeight;
+  let renderWidth = canvasWidth;
+  let renderHeight = canvasHeight;
+
+  function syncRenderViewport() {
+    let nextWidth = canvasWidth;
+    let nextHeight = canvasHeight;
+    if (motion && !captureFaceInspection) {
+      const cssW = canvas.clientWidth;
+      const cssH = canvas.clientHeight;
+      if (cssW > 1 && cssH > 1) {
+        const cssAspect = cssW / cssH;
+        const baseAspect = canvasWidth / canvasHeight;
+        if (cssAspect > baseAspect * 1.01) {
+          nextWidth = Math.round(clamp(canvasHeight * cssAspect, canvasWidth, canvasHeight * 2.2));
+        } else if (cssAspect < baseAspect * 0.99) {
+          nextHeight = Math.round(clamp(canvasWidth / cssAspect, canvasHeight, canvasWidth * 2.2));
+        }
+      }
+    }
+    if (nextWidth !== renderWidth || nextHeight !== renderHeight) {
+      renderWidth = nextWidth;
+      renderHeight = nextHeight;
+      if (canvas.width !== renderWidth) canvas.width = renderWidth;
+      if (canvas.height !== renderHeight) canvas.height = renderHeight;
+      gl.uniform2f(locMaskResolution, renderWidth, renderHeight);
+    }
+  }
 
   let disposed = false;
   // QA-only face pass: copy the already deformed feature draw calls, excluding
@@ -2315,7 +2343,13 @@ function createRenderer(
     // Attachments sample the host's current coarse pose, independent of paint order.
     if (hostLayers) for (const layer of hostLayers.values()) deformLayer(layer, params, elapsed);
 
-    gl.viewport(0, 0, canvasWidth, canvasHeight);
+    syncRenderViewport();
+    const padX = (renderWidth - canvasWidth) * 0.5;
+    const padY = (renderHeight - canvasHeight) * 0.5;
+    const shaderOffsetX = viewOffsetX + padX * viewScale;
+    const shaderOffsetY = viewOffsetY + padY * viewScale;
+
+    gl.viewport(0, 0, renderWidth, renderHeight);
     gl.clearColor(0, 0, 0, 0);
     gl.clearStencil(0);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.STENCIL_BUFFER_BIT);
@@ -2325,8 +2359,8 @@ function createRenderer(
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     }
     gl.bindFramebuffer(gl.FRAMEBUFFER,eyeMaskFramebuffer);gl.clear(gl.COLOR_BUFFER_BIT);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-    gl.uniform2f(locRes, canvasWidth, canvasHeight);
-    gl.uniform2f(locViewOffset, viewOffsetX, viewOffsetY);
+    gl.uniform2f(locRes, renderWidth, renderHeight);
+    gl.uniform2f(locViewOffset, shaderOffsetX, shaderOffsetY);
     gl.uniform1f(locViewScale, viewScale);
     const moodActive = locMood && (params.foreheadShadow > .001 || params.eyeDim > .001);
     if (locMood && !moodActive) gl.uniform4f(locMood, 0, 0, 0, 0);
@@ -2408,7 +2442,7 @@ function createRenderer(
         gl.viewport(0,0,canvasWidth*eyeMaskScale,canvasHeight*eyeMaskScale);
         gl.uniform1f(locAlpha,alpha);
         gl.drawElements(gl.TRIANGLES,layer.nIdx,gl.UNSIGNED_SHORT,0);
-        gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,canvasWidth,canvasHeight);
+        gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,renderWidth,renderHeight);
         gl.uniform1f(locAlpha,alpha*focusAlpha);
         gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,eyeMaskTexture);gl.activeTexture(gl.TEXTURE0);
       }
@@ -2421,9 +2455,10 @@ function createRenderer(
       }
       if(sampledMouth) {
         gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-        gl.viewport(0,0,canvasWidth,canvasHeight);
+        gl.viewport(0,0,renderWidth,renderHeight);
         [locPos,locUV,locInk].forEach((location,i)=>{gl.bindBuffer(gl.ARRAY_BUFFER,mouthQuad[i]);gl.vertexAttribPointer(location,i===2?1:2,gl.FLOAT,false,0,0);});
         gl.bindTexture(gl.TEXTURE_2D,mouthTexture);
+        gl.uniform2f(locRes,canvasWidth,canvasHeight);
         gl.uniform2f(locViewOffset,0,0);gl.uniform1f(locViewScale,1);
         gl.uniform1f(locAlpha,1);gl.uniform1f(locCut,0);gl.uniform4f(locMouthShade,0,0,0,0);
         gl.uniform2f(locResolveTexel,1/(3*canvasWidth),1/(3*canvasHeight));
@@ -2437,7 +2472,8 @@ function createRenderer(
         }
         gl.enableVertexAttribArray(locShade);
         gl.uniform2f(locResolveTexel,0,0);
-        gl.uniform2f(locViewOffset,viewOffsetX,viewOffsetY);gl.uniform1f(locViewScale,viewScale);
+        gl.uniform2f(locRes,renderWidth,renderHeight);
+        gl.uniform2f(locViewOffset,shaderOffsetX,shaderOffsetY);gl.uniform1f(locViewScale,viewScale);
       }
     }
 
@@ -2645,9 +2681,9 @@ function createRenderer(
     },
     pickLayersAt(canvasX, canvasY) {
       const modelX =
-        (canvasX - canvasWidth * 0.5 - viewOffsetX) / viewScale + canvasWidth * 0.5;
+        (canvasX - renderWidth * 0.5 - viewOffsetX) / viewScale + canvasWidth * 0.5;
       const modelY =
-        (canvasY - canvasHeight * 0.5 - viewOffsetY) / viewScale + canvasHeight * 0.5;
+        (canvasY - renderHeight * 0.5 - viewOffsetY) / viewScale + canvasHeight * 0.5;
       const matches: string[] = [];
       for (let index = layers.length - 1; index >= 0; index -= 1) {
         const layer = layers[index]!;
