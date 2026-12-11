@@ -20,6 +20,7 @@ from soft_expression import extract_soft_artwork
 from expression_seam import check_seam, feather_artwork
 from expression_requests_common import file_hash, layer_hash, pad_image, unpad_request
 from expression_color import match_mouth_skin
+from eye_contours import stray_eye_contours
 
 
 def comparison_image(image):
@@ -293,6 +294,7 @@ def import_results(args, report):
     soft_maximum = json.loads((CONFIG_ROOT / "default.json").read_text(encoding="utf-8"))["quality"]["softExpressionMaximumAlpha"]
     outputs = {}
     previews = {}
+    neutral_eyes = None
     extractors = {"diff": extract_artwork, "soft": lambda *values: extract_soft_artwork(*values, maximum_alpha=soft_maximum)}
     for definition in definitions:
         name = definition["name"]
@@ -429,6 +431,27 @@ def import_results(args, report):
                               "artwork": result.copy(), "composite": Image.alpha_composite(base, result)}
         canvas = Image.new("RGBA", tuple(requests["canvas"]))
         canvas.alpha_composite(result, (box[0], box[1]))
+        if definition["registration"] == "eyes":
+            if neutral_eyes is None:
+                neutral_eyes = {}
+                for layer in ("eyelash", "eyewhite", "irides"):
+                    file = args.layer_dir / f"{layer}.png"
+                    if file.is_file():
+                        with Image.open(file) as image:
+                            neutral_eyes[layer] = image.convert("RGBA")
+            contours = stray_eye_contours(canvas, neutral_eyes)
+            details["strayEyeContours"] = contours
+            if contours:
+                details["status"] = "rejected"
+                locations = []
+                for side, label in (("left", "画像の左側"), ("right", "画像の右側")):
+                    matches = [item["box"] for item in contours if item["side"] == side]
+                    if matches:
+                        x = min(bounds[0] for bounds in matches)
+                        y = min(bounds[1] for bounds in matches)
+                        locations.append(f"{label}（x={x}, y={y} 付近）")
+                raise ValueError(f"{name} の目尻に余分な縦線が見つかりました。"
+                                 f"{'、'.join(locations)}の輪郭線を取り除いてください。")
         if name == 'eye_close':
             from overlay_expression import register_closed_eyes
             outline = Image.new('RGBA',canvas.size)

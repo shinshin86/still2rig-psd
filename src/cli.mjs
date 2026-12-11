@@ -884,7 +884,10 @@ function expressionCandidates(jobId, options) {
   const report={schemaVersion:1,jobId,readOnly:true,requestDir:relativeProjectPath(requestDir),layerDir:requests.layerDir,candidates};
   const reportFile=path.join(output,'report.json');writeJson(reportFile,report);
   const sheets=JSON.parse(runPython('build_expression_candidate_sheet.py',['--report',reportFile,'--output-dir',output]));
-  return {...report,report:relativeProjectPath(reportFile),comparisons:sheets, next:'Show the comparison images and wait for the user to choose. Do not import or repair yet.'};
+  const next = candidates.some(item => item.report.ok)
+    ? 'Show the comparison images and wait for the user to choose. Do not import or repair yet.'
+    : 'すべての候補が取り込みチェックで止まりました。比較画像と各候補のエラーを確認してください。';
+  return {...report,report:relativeProjectPath(reportFile),comparisons:sheets,next};
 }
 
 function shiftedMouthFixture(psdFile, output) {

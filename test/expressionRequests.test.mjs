@@ -645,6 +645,50 @@ test('read-only evaluation checks historical provenance without changing job fil
   assert.deepEqual(fs.readFileSync(reportFile), before[0]);
 });
 
+test('eye intake accepts a clean blink and rejects an outer contour in import and candidate review', () => {
+  const f = fixture();
+  ok('expression-requests', f.id, '--only', 'eye_close');
+  python('edit_expression_fixture.py', f.requestDir, f.resultDir, 'artwork');
+  const resultFile = path.join(f.resultDir, 'eye_close.png');
+  const accepted = ok('import-expressions', f.id, '--read-only');
+  assert.deepEqual(accepted.variants.eye_close.strayEyeContours, []);
+
+  const stroke = spawnSync('python3', ['-c', `
+import json, sys
+from PIL import Image, ImageDraw
+request = json.load(open(sys.argv[1]))["variants"]["eye_close"]
+left, top, _, _ = request["cropBox"]
+padding = request.get("padding", [0, 0, 0, 0])
+scale = request["scale"]
+x, y = (29 - left + padding[0]) * scale, (31 - top + padding[1]) * scale
+image = Image.open(sys.argv[2]).convert("RGBA")
+ImageDraw.Draw(image).rectangle((x, y, x + scale - 1, y + 7 * scale - 1),
+                                fill=(50, 30, 20, 255))
+image.save(sys.argv[2])
+`, path.join(f.requestDir, 'requests.json'), resultFile], { encoding: 'utf8' });
+  assert.equal(stroke.status, 0, stroke.stderr);
+  const failed = run('import-expressions', f.id, '--read-only');
+  assert.equal(failed.status, 1);
+  const report = JSON.parse(failed.stdout);
+  assert.match(report.error, /eye_close.+画像の左側/);
+  assert.equal(report.variants.eye_close.status, 'rejected');
+  const [contour] = report.variants.eye_close.strayEyeContours;
+  assert.equal(contour.side, 'left');
+  assert.ok(contour.box[0] <= 29 && contour.box[2] > 29);
+
+  const candidates = path.join(f.resultDir, 'candidates');
+  fs.mkdirSync(candidates);
+  fs.copyFileSync(resultFile, path.join(candidates, 'eye_close-1.png'));
+  const compared = ok('expression-candidates', f.id, '--only', 'eye_close');
+  assert.deepEqual(compared.candidates[0].report.variants.eye_close.strayEyeContours, [contour]);
+  assert.match(compared.next, /取り込みチェック/);
+
+  const imported = run('import-expressions', f.id);
+  assert.equal(imported.status, 1);
+  assert.match(imported.stderr, /eye_close.+画像の左側/);
+  assert.ok(!fs.existsSync(path.join(f.root, 'generated-expressions', 'eye_close.png')));
+});
+
 test('accepts near-opaque generated alpha while rejecting lost visible ink', () => {
   const f = fixture('--band-features');
   ok('expression-requests', f.id);
