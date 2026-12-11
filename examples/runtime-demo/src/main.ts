@@ -13,11 +13,13 @@ import { createVoiceController, VoiceDemoError } from './voiceDemo';
 const MODELS = {
   starry: {
     label: message('modelStarry'),
-    fileName: 'miko-starry-idol.psd',
+    fileName: 'miko-still2rig-idol.psd',
+    officialUrl: 'https://miko.aituberonair.com/assets/still2rig-miko-idol/miko-still2rig-idol.psd',
   },
   gothic: {
     label: message('modelGothic'),
-    fileName: 'miko-gothic-lolita.psd',
+    fileName: 'miko-still2rig-gothic-lolita.psd',
+    officialUrl: 'https://miko.aituberonair.com/assets/still2rig-miko-gothic-lolita/miko-still2rig-gothic-lolita.psd',
   },
 };
 type ModelId = keyof typeof MODELS;
@@ -34,7 +36,8 @@ const EXPRESSION_IDS: ExpressionId[] = [
   'wink',
 ];
 
-const MODEL_BASE_URL = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_MODEL_BASE_URL || './models')
+// Sample PSDs load from the official Miko asset site unless VITE_MODEL_BASE_URL points elsewhere.
+const MODEL_BASE_URL = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_MODEL_BASE_URL || '')
   .replace(/\/+$/, '');
 const VOICE_BASE_URL = ((import.meta as unknown as { env?: Record<string, string> }).env?.VITE_VOICE_BASE_URL || './voice')
   .replace(/\/+$/, '');
@@ -298,7 +301,7 @@ async function mountPsdBuffer(buffer: ArrayBuffer, model: string | LocalizedText
 async function loadPresetModel(id: ModelId) {
   const spec = MODELS[id];
   syncPressedButtons(modelButtons, id, 'data-model');
-  const url = `${MODEL_BASE_URL}/${spec.fileName}`;
+  const url = MODEL_BASE_URL ? `${MODEL_BASE_URL}/${spec.fileName}` : spec.officialUrl;
   const seq = ++loadSequence;
   setStatus('loading', message('statusFetching', { model: spec.label }));
   showOverlay('loadingTitle', message('loadingFetch', { model: spec.label }));

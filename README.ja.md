@@ -156,7 +156,7 @@ PSDを開くと、すぐに全身の待機モーションが始まります。�
 
 立ち姿で両足の接地点を読み取れた場合は、体を傾けても足先はその場に残り、重心をかけた側の膝は反対側より小さく動きます。脚と靴の絵が別々にある場合は、`legwear.png` と `footwear.png` もPSDに書き出せます。
 
-Webサイトで表示するには、`npm run preview:build` を実行し、`webui/dist/` の中身と表示したいPSDをサイトの同じフォルダーに置きます。たとえば `avatar/` に置いた場合は、次のHTMLで表示できます。読み込むと、まばたきや呼吸が始まります。JavaScriptから直接操作する方法は[単体ランタイムの使い方](runtime/README.md)と、`npm run demo` で起動できる[ライブデモ＆コード例ページ](examples/runtime-demo/README.md)にまとめています。
+Webサイトで表示するには、`npm run preview:build` を実行し、`webui/dist/` の中身と表示したいPSDをサイトの同じフォルダーに置きます。たとえば `avatar/` に置いた場合は、次のHTMLで表示できます。読み込むと、まばたきや呼吸が始まります。JavaScriptから直接操作する方法は[単体ランタイムの使い方](runtime/README.md)と、[ライブデモ＆コード例ページ](https://shinshin86.github.io/still2rig-psd/)（`npm run demo` で手元でも起動できます。説明は[こちら](examples/runtime-demo/README.md)）にまとめています。
 
 ```html
 <iframe src="./avatar/embed.html?psd=character.psd"
